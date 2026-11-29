@@ -6,6 +6,12 @@ track over the footage.
     python tools/make_banner.py "Mouse Support" --tag -LR- --sub "Camera, strikes and menus"
     python tools/make_banner.py "Mouse Support" --still 1.5    # one frame as a png, to eyeball
 
+the demo runs over busier footage than the game's, so its cards use a short rule
+and a wider, darker halo:
+
+    python tools/make_banner.py "Final Fantasy XIII" --tag -I- --sub "..." \
+        --short-rule --halo 1.55 --halo-blur 8 --halo-max 0.65
+
 every number below came off a 60 fps capture of the real banner: positions to
 the pixel, size and letter spacing fitted glyph by glyph, motion tracked frame
 by frame. checked against the original by rebuilding Academia over the same
@@ -36,6 +42,9 @@ NAME_X, NAME_CAP_TOP = 1154, 499
 TAG_GAP, TAG_CAP_TOP = 8, 508
 SUB_OFFSET, SUB_CAP_TOP = 377, 554
 RULE_Y, RULE_FROM = 542, 600
+# --short-rule: starts just ahead of the name and fades out short of the edge, so it
+# doesn't run through a centred character the way it does over the game's wide shots
+SHORT_LEAD, SHORT_MARGIN, SHORT_TAIL = 154, 50, 160
 
 # (size px, letter spacing px, colour at the cap top, colour at the baseline)
 NAME = (45.5, 2.4, (186, 183, 180), (246, 243, 241))
@@ -141,7 +150,8 @@ class Line:
 
 
 class Banner:
-    def __init__(self, name, tag="", sub="", hold=1.6, font_path=FONT, halo=0.35):
+    def __init__(self, name, tag="", sub="", hold=1.6, font_path=FONT, halo=0.35,
+                 short_rule=False, halo_blur=5, halo_max=1.0):
         self.name = Line(name, NAME, NAME_CAP_TOP, font_path)
         self.tag = Line(tag, TAG, TAG_CAP_TOP, font_path) if tag else None
         self.sub = Line(sub, SUB, SUB_CAP_TOP, font_path, thin=1) if sub else None
@@ -152,7 +162,11 @@ class Banner:
         self.name_x = NAME_X - max(0, line_end - (W - 48))
         self.sub_x = min(self.name_x + SUB_OFFSET, W - 48 - self.sub.width) if self.sub else 0
         self.leaves = SETTLED + hold
-        self.halo = halo
+        self.halo, self.halo_blur, self.halo_max = halo, halo_blur, halo_max
+        if short_rule:
+            self.rule = (self.name_x - SHORT_LEAD, W - SHORT_MARGIN, SHORT_TAIL)
+        else:
+            self.rule = (RULE_FROM, W, 0)
         self.duration = self.leaves + 0.7
         self._xs = np.arange(W, dtype=np.float32)
 
@@ -163,10 +177,15 @@ class Banner:
 
         # rule: shoots in from the right edge, brighter toward the right, and
         # simply fades in place on the way out
-        left = W - (W - RULE_FROM) * ease_out(t / RULE_REACH, 3)
+        start, end, tail = self.rule
+        left = end - (end - start) * ease_out(t / RULE_REACH, 3)
         level = smooth(t / RULE_BRIGHT) * (1 - smooth((gone - 0.05) / RULE_OUT))
         if level > 0:
-            ramp = np.clip((self._xs - RULE_FROM) / 1300, 0, 1) * 0.92 * level * (self._xs >= left)
+            # the game's brightens over 1300 of its 1320 px, so a shorter one keeps that shape
+            ramp = np.clip((self._xs - start) / ((end - start) * 1300 / 1320), 0, 1) * 0.92 * level
+            ramp = ramp * (self._xs >= left) * (self._xs < end)
+            if tail:
+                ramp *= np.clip((end - self._xs) / tail, 0, 1)
             for dy, k in ((0, 1.0), (1, 0.55)):
                 a = ramp * k
                 rgb[RULE_Y + dy] = 235 * a[:, None] + rgb[RULE_Y + dy] * (1 - a[:, None])
@@ -200,7 +219,9 @@ class Banner:
         # the game keeps it readable over bright floors with a faint dark halo.
         # 0.35 is the game's; the title screen's pale fog wants more
         a8 = Image.fromarray(np.clip(alpha * 255, 0, 255).astype(np.uint8))
-        halo = np.asarray(a8.filter(ImageFilter.GaussianBlur(5)), np.float32) / 255 * self.halo
+        halo = np.asarray(a8.filter(ImageFilter.GaussianBlur(self.halo_blur)), np.float32) / 255 * self.halo
+        # wider and stronger only reads as a shadow if it never goes solid
+        halo = np.minimum(halo, self.halo_max)
         out_a = alpha + halo * (1 - alpha)
         colour = np.where(out_a[..., None] > 0, rgb / np.maximum(out_a[..., None], 1e-6), 0)
         return np.dstack([np.clip(colour, 0, 255), out_a * 255]).astype(np.uint8)
@@ -245,11 +266,15 @@ def main(argv=None):
     ap.add_argument("--still", type=float, help="write one frame at this time as a png instead")
     ap.add_argument("--font", type=Path, default=FONT)
     ap.add_argument("--halo", type=float, default=0.35, help="dark halo strength; raise it over pale backgrounds")
+    ap.add_argument("--halo-blur", type=float, default=5, help="how far the halo spreads, in px")
+    ap.add_argument("--halo-max", type=float, default=1.0, help="darkest the halo gets, 0 to 1")
+    ap.add_argument("--short-rule", action="store_true", help="rule only under the text, not across the shot")
     args = ap.parse_args(argv)
 
     if not args.font.is_file():
         sys.exit(f"no font at {args.font}: it's the app's own, in assets/")
-    banner = Banner(args.name, args.tag, args.sub, args.hold, args.font, args.halo)
+    banner = Banner(args.name, args.tag, args.sub, args.hold, args.font, args.halo,
+                    args.short_rule, args.halo_blur, args.halo_max)
     if args.still is not None:
         out = args.out or Path(f"banner_{slug(args.name)}_{args.still:.2f}s.png")
         Image.fromarray(banner.frame(args.still), "RGBA").save(out)

@@ -59,6 +59,25 @@ def test_the_rule_brightens_toward_the_right_edge(academia):
     assert row[800] < row[1300] < row[1900]
 
 
+def test_a_short_rule_only_sits_under_the_text(academia):
+    short = mb.Banner("Academia", "-4XX AF-", "Central Bridge", hold=3.2, short_rule=True)
+    row = short.frame(mb.SETTLED + 0.6)[mb.RULE_Y, :, 3].astype(int)
+    start = short.name_x - mb.SHORT_LEAD
+    assert row[:start].max() == 0
+    assert row[mb.W - mb.SHORT_MARGIN:].max() == 0
+    assert row[start + 300] > 0
+    # the rest of it is the game's banner untouched
+    assert short.name_x == academia.name_x
+
+
+def test_a_stronger_halo_never_goes_solid():
+    soft = mb.Banner("Academia", "-4XX AF-", "Central Bridge", halo=5, halo_blur=9, halo_max=0.5)
+    frame = soft.frame(mb.SETTLED + 0.6)
+    # just above the name's caps: all halo, no letter
+    above = frame[mb.NAME_CAP_TOP - 6, soft.name_x:soft.name_x + 200, 3]
+    assert 0 < above.max() <= 0.5 * 255 + 1
+
+
 def test_nothing_is_on_screen_before_it_starts_or_after_it_ends(academia):
     assert academia.frame(0.0)[..., 3].max() == 0
     assert academia.frame(academia.duration)[..., 3].max() == 0
