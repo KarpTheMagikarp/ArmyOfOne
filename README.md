@@ -6,7 +6,10 @@ XIII-2 and Lightning Returns) on Steam.**
 [![Downloads](https://img.shields.io/github/downloads/KarpTheMagikarp/ArmyOfOne/total)](../../releases)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-![ArmyOfOne patching Final Fantasy XIII, from the start screen to all patches applied](docs/demo.avif)
+<picture>
+  <source media="(max-width: 768px)" srcset="docs/demo-mobile.avif">
+  <img src="docs/demo.avif" alt="ArmyOfOne patching Final Fantasy XIII, from the start screen to all patches applied">
+</picture>
 
 The Final Fantasy XIII trilogy on Steam unfortunately needs a pile of community
 fixes before it runs the way it should, and setting them up usually means an
