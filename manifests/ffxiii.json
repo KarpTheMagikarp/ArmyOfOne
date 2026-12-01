@@ -192,7 +192,7 @@
         {
           "source": "assets/mods/xiii-save-anywhere/xiii_save_anywhere.asi",
           "target": "xiii_save_anywhere.asi",
-          "sha256": "62e3f369b5bb642dcb67643763ad6245d8e136f02b267ac592195ac770264d85"
+          "sha256": "65f75bda5b5945f41ff7e9107b2f9cefd884b92270fbf8320ac11e7f5dd03275"
         },
         {
           "source": "assets/mods/xiii-save-anywhere/xiii-save-anywhere.ini",

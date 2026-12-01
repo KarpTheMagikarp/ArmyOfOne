@@ -634,6 +634,12 @@ struct Progress {
 };
 
 Progress g_sanctioned;
+// the zone the sanctioned state was taken in. The game only saves at a
+// station, so its saves never cross zones. Warp from the Steppe into the
+// Massif and save, and the save holds the Massif, the warp's drop off and the
+// Steppe's station all at once, which the game's own load can't build: black,
+// the party at the stand-in, with or without a spot of ours (Dec 1)
+int g_sanctionZone = -1;
 Progress g_sceneStart;
 // the first scene state seen since the last station, or -1
 int g_sceneSince = -1;
@@ -2061,6 +2067,8 @@ const char* Withheld() {
         return "the load dropped her through the spot's floor, so Save waits till she's at a station (load that save "
                "again and it starts on ground she walked)";
     if (g_sanctioned.story < 0) return "you haven't been at a station since this field started";
+    if (ZoneNumber() != g_sanctionZone)
+        return "you've walked into another zone since the last station, and a load starts from that station's zone";
     static Progress now;
     ReadProgress(now);
     // a sequence still running, whatever came before
@@ -2351,6 +2359,7 @@ int __fastcall MarkerLookupHook(void* manager, void* edx, int marker, float* out
     const Vec4 station = Translation(out0);
     if (g_spawn.answered == 0) {
         g_stationPos = station;
+        Trace("  zone %d at the first answer, saved in %d", ZoneNumber(), g_pendingZone);
         g_spawn.matrix = SpawnMatrix(g_spawn.matrix, out0, g_spawn.walk);
         g_holdWalk = g_spawn.walk;
         const float* m = g_spawn.matrix.m;
@@ -2399,6 +2408,7 @@ void Sanctify(const char* where, bool baseline = true) {
     ReadProgress(now);
     const bool news = g_sanctioned.story < 0 || Moved(now) || g_sceneSince >= 0;
     g_sanctioned = now;
+    g_sanctionZone = ZoneNumber();
     g_sceneSince = -1;
     if (baseline) {
         EnterCriticalSection(&g_worldLock);
@@ -3433,7 +3443,7 @@ void RotateLog() {
 
 DWORD WINAPI Worker(LPVOID) {
     RotateLog();
-    Log("xiii_save_anywhere 0.25.47, pid %lu", GetCurrentProcessId());
+    Log("xiii_save_anywhere 0.25.48, pid %lu", GetCurrentProcessId());
     if (!Verify()) return 0;
     ReadSettings();
     Tidy();
@@ -3479,7 +3489,7 @@ const NovaFixPluginDescriptor kDescriptor = [] {
     d.id = "armyofone.xiii-save-anywhere";
     d.name = "Save Anywhere";
     d.author = "KarpTheMagikarp";
-    d.version = "0.25.47";
+    d.version = "0.25.48";
     d.description = "Save from the field pause screen, and load back where you stood.";
     return d;
 }();
