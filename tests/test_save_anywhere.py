@@ -1188,3 +1188,18 @@ def test_a_landing_under_the_spot_is_marked_like_a_drop():
     survey = source[source.index("void SurveyLayers(const Vec4& at) {"):]
     survey = survey[:survey.index("\n}\n")]
     assert "LogOverHer(at);" in survey
+
+def test_save_waits_for_a_station_after_walking_into_another_zone():
+    """
+    Yaschas Massif, Dec 1: warped in from the Steppe, saved, and the load
+    came up black even with our spot out of it. Only a station saves in the
+    game, so its saves never cross zones, and one that does won't load
+    """
+    source = SOURCE.read_text(encoding="utf-8")
+    sanctify = source[source.index("void Sanctify(const char* where"):]
+    sanctify = sanctify[:sanctify.index("\n}\n")]
+    assert "g_sanctionZone = ZoneNumber();" in sanctify
+    withheld = source[source.index("const char* Withheld() {"):]
+    withheld = withheld[:withheld.index("\n}\n")]
+    assert "if (ZoneNumber() != g_sanctionZone)" in withheld
+    assert withheld.index("g_sanctioned.story < 0") < withheld.index("ZoneNumber() != g_sanctionZone")
