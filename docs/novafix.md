@@ -132,21 +132,23 @@ After SMAA (High: 16 edge steps, 8 diagonal) and LumaSharpen.
 - **Every game.** Clarity (local contrast off a blurred quarter size copy,
   damped on hard edges so the HUD doesn't halo) and Glow (the brightest light
   blurred at an eighth and screened on).
-- **XIII.** Contrast 0.20, Highlights 0.05, Vibrance 0.50, Clarity 0.50, Glow
-  0.35. Places like Orphan's Cradle are already near white in the game.
+- **XIII.** Contrast 0.30, Highlights 0.05, Vibrance 0.55, Clarity 0.70, Glow
+  0.26, Bloom width 0.5 (a sixteenth size blur blended into the glow), Warmth
+  0.055 (gold light, blue shade). Places like Orphan's Cradle are already near
+  white in the game.
 - **XIII-2** (`FABULA_HAZE`). XIII-2 lays a grey veil over sunlit areas. The
   frame's darkest level is measured (darkest channel per 20px patch on a 32x18
   grid, letterbox bars excluded) and settled over time (150ms down, 400ms up).
   Above 8% of white, up to 45% of it comes off, at most a quarter of the range,
   as one lift per pixel off its darkest channel so hues hold. On a big drop
   (a cut to a dark room) the veil follows the frame's own level instead of
-  crushing it. Contrast 0.18, Highlights 0.02, Vibrance 0.55, Clarity 0.50,
-  Glow 0.35.
+  crushing it. Contrast 0.30, Highlights 0.02, Vibrance 0.55, Clarity 0.70,
+  Glow 0.26, Bloom width 0.5, Warmth 0.055.
 - **LR** (`FABULA_LIFT`). LR has a day/night clock, so it reads a quarter-size
   frame every frame (brightest cell, mean, veil) on the same 32x18 grid,
   settled over time. The top is stretched only by the room under white, up to
   0.05, with a tanh shoulder from 0.85. Haze 0.15, Clarity 0.25, Glow 0.06
-  (dark frames only), Blacks 0, Contrast 0.14, Highlights 0.02, Vibrance 0.10.
+  (dark frames only), Bloom width 0, Warmth 0, Blacks 0, Contrast 0.14, Highlights 0.02, Vibrance 0.10.
   Sky-lit white surfaces keep the game's tint. Behind the field HUD (gauge
   bottom left, map and clock top right) the grade fades back to the game's
   picture (`Hud` 1.0), at 16:9 only. Everything reads a quarter and an eighth

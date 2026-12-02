@@ -512,12 +512,12 @@ def test_the_look_stays_in_bounds(game):
     assert float(preset["LumaSharpen.fx"]["sharp_strength"]) <= 0.65
     assert float(preset["LumaSharpen.fx"]["sharp_clamp"]) <= 0.05
     grade = preset["FabulaLous.fx"]
-    assert 0 < float(grade["Contrast"]) <= 0.25
+    assert 0 < float(grade["Contrast"]) <= (0.25 if game == "lr" else 0.35)
     if game == "ff13":
         # FFXIII's brightest places are near white already, so the bright end
         # comes down a little, never up, and never so far it reads as a dimmer
         assert 0 < float(grade["Highlights"]) <= 0.08
-        assert 0 < float(grade["Vibrance"]) <= 0.6
+        assert 0 < float(grade["Vibrance"]) <= 0.8
         assert "Haze" not in grade
     elif game == "lr":
         # LR's top is stretched up only as far as each frame has room, so the
@@ -532,13 +532,20 @@ def test_the_look_stays_in_bounds(game):
         # only comes down enough that the S-curve doesn't clip more of it than
         # the game does
         assert 0 < float(grade["Highlights"]) <= 0.03
-        assert 0 < float(grade["Vibrance"]) <= 0.6
+        assert 0 < float(grade["Vibrance"]) <= 0.8
         assert 0 < float(grade["Haze"]) <= 0.5
     if game != "lr":
         # strong enough to see, short of stone turning to crunchy texture or the
         # sky blooming over everything under it
-        assert 0 < float(grade["Clarity"]) <= 0.6
-        assert 0 < float(grade["Glow"]) <= 0.4
+        assert 0 < float(grade["Clarity"]) <= 0.8
+        assert 0 < float(grade["Glow"]) <= 0.6
+        # warm light and cool shade, the way a low sun paints a scene, short of
+        # a sepia filter
+        assert 0 < float(grade["Warmth"]) <= 0.1
+    else:
+        # LR's glow is a night thing and keeps the tight halo, and its light
+        # already carries the clock's own colour
+        assert float(grade["Bloom"]) == 0 and float(grade["Warmth"]) == 0
     # predication and depth edges both read the depth buffer, which nothing
     # here counts on ReShade finding in a D3D9 game
     assert preset["SMAA.fx"]["PredicationEnabled"] == "0"
@@ -580,17 +587,18 @@ def test_only_xiii2s_preset_turns_the_haze_on():
     # blurred small, read off that copy and settled, then the glow, then the grade
     assert re.findall(r"\bpass\b\s*(\w*)", lifted) == [
         "Quarter", "Across", "Down", "Cell", "Read", "Settle", "Kept",
-        "Bright", "GlowAcross", "GlowDown", ""]
+        "Bright", "GlowAcross", "GlowDown", "Wide", "WideAcross", "WideDown", ""]
     assert re.findall(r"RenderTarget\s*=\s*(\w+)", lifted) == [
         "FabulaQuarterTex", "FabulaSoftTex", "FabulaQuarterTex",
         "FabulaCellTex", "FabulaReadTex", "FabulaSettledTex", "FabulaKeptTex",
-        "FabulaGlowTex", "FabulaGlowSoftTex", "FabulaGlowTex"]
+        "FabulaGlowTex", "FabulaGlowSoftTex", "FabulaGlowTex",
+        "FabulaWideTex", "FabulaWideSoftTex", "FabulaWideTex"]
     # what keeps it cheap at 4K: nothing it draws into is bigger than a quarter
     # of the frame across, and what it reads the frame into is a fixed 32x18 or
     # one pixel, so its passes together touch less than one full frame
     sizes = re.findall(r"texture \w+ \{ Width = BUFFER_WIDTH / (\d+); Height = BUFFER_HEIGHT / (\d+);", lifted)
     fixed = re.findall(r"texture \w+ \{ Width = (\d+); Height = (\d+);", lifted)
-    assert len(sizes) == 4 and len(fixed) == 4
+    assert len(sizes) == 6 and len(fixed) == 4
     assert len(sizes) + len(fixed) == len(re.findall(r"\btexture\b", lifted))
     assert all(int(w) >= 4 and w == h for w, h in sizes)
     assert all(int(w) * int(h) <= 32 * 18 for w, h in fixed)
@@ -604,27 +612,32 @@ def test_only_xiii2s_preset_turns_the_haze_on():
 
     plain = code(grade, {})
     assert re.findall(r"\bpass\b\s*(\w*)", plain) == [
-        "Quarter", "Across", "Down", "Bright", "GlowAcross", "GlowDown", ""]
-    # the same four small textures LR blurs into, and nothing kept between frames
+        "Quarter", "Across", "Down", "Bright", "GlowAcross", "GlowDown",
+        "Wide", "WideAcross", "WideDown", ""]
+    # the same six small textures LR blurs into, and nothing kept between frames
     assert re.findall(r"texture (\w+)", plain) == [
-        "FabulaQuarterTex", "FabulaSoftTex", "FabulaGlowTex", "FabulaGlowSoftTex"]
+        "FabulaQuarterTex", "FabulaSoftTex", "FabulaGlowTex", "FabulaGlowSoftTex",
+        "FabulaWideTex", "FabulaWideSoftTex"]
     assert "frametime" not in plain
     hazy = code(grade, {"FABULA_HAZE": "1"})
     # measured before the grade reads it, which is the last pass, and kept for
     # the next frame's settling
     passes = re.findall(r"\bpass\b\s*(\w*)", hazy)
     assert passes == ["Dark", "Grid", "Rows", "Cols", "Now", "Level", "Keep",
-                      "Quarter", "Across", "Down", "Bright", "GlowAcross", "GlowDown", ""]
+                      "Quarter", "Across", "Down", "Bright", "GlowAcross", "GlowDown",
+                      "Wide", "WideAcross", "WideDown", ""]
     targets = re.findall(r"RenderTarget\s*=\s*(\w+)", hazy)
     assert targets == ["FabulaDarkTex", "FabulaGridTex", "FabulaRowsTex", "FabulaColsTex",
                        "FabulaNowTex", "FabulaLevelTex", "FabulaLastTex",
                        "FabulaQuarterTex", "FabulaSoftTex", "FabulaQuarterTex",
-                       "FabulaGlowTex", "FabulaGlowSoftTex", "FabulaGlowTex"]
+                       "FabulaGlowTex", "FabulaGlowSoftTex", "FabulaGlowTex",
+                       "FabulaWideTex", "FabulaWideSoftTex", "FabulaWideTex"]
     shaders = re.findall(r"PixelShader\s*=\s*(\w+)", hazy)
     assert shaders == ["FabulaDarkPass", "FabulaGridPass", "FabulaRowsPass", "FabulaColsPass",
                        "FabulaNowPass", "FabulaLevelPass", "FabulaKeepPass",
                        "FabulaQuarterPass", "FabulaAcrossPass", "FabulaDownPass",
                        "FabulaBrightPass", "FabulaGlowAcrossPass", "FabulaGlowDownPass",
+                       "FabulaWidePass", "FabulaWideAcrossPass", "FabulaWideDownPass",
                        "FabulaLousPass"]
     assert re.search(r'source\s*=\s*"frametime"', hazy), "settles by time, not by frames"
     # the settling creeps in steps finer than half precision has, so the level is float

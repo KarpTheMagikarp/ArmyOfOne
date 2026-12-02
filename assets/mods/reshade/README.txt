@@ -51,16 +51,18 @@ FabulaLous.fx are this patcher's own.
                      Ultra's 32 and 16 at a fraction of the cost on 1440p and
                      4K), sharpening a notch under
                      LumaSharpen's default and clamped as tight, then contrast
-                     at 0.20 on luma, Highlights at 0.05 (the bright end down
-                     by up to 9.5 levels of 255), vibrance at 0.50, Clarity
-                     0.50 and Glow 0.35. Nothing reads depth. XIII's.
+                     at 0.30 on luma, Highlights at 0.05 (the bright end down
+                     by up to 9.5 levels of 255), vibrance at 0.55, Clarity
+                     0.70, Glow 0.26 at Bloom width 0.5 and Warmth 0.055.
+                     Nothing reads depth. XIII's.
 
     Fabula-Lous Shader XIII-2.ini
                      XIII-2's, put in under the same name as the other, so
                      ReShade.ini and the drawer don't tell them apart. The same
                      SMAA and LumaSharpen, then FabulaLous with FABULA_HAZE=1
-                     under its own section: Haze 0.45, contrast 0.18,
-                     Highlights 0.02, vibrance 0.55, Clarity 0.50, Glow 0.35.
+                     under its own section: Haze 0.45, contrast 0.30,
+                     Highlights 0.02, vibrance 0.55, Clarity 0.70, Glow 0.26,
+                     Bloom width 0.5, Warmth 0.055.
                      The small pull keeps the
                      S-curve from clipping more of the bright end than the game
                      does: with none, the sunset went from 17% of the frame
@@ -93,7 +95,12 @@ own launcher settings it read as no change at all. So every game now gets the
 Clarity and Glow LR had: local contrast off a blurred quarter size copy, so
 stone, crystal and cloth read as having depth, and the brightest light blurred
 at an eighth and screened back on. XIII and XIII-2 have no clock, so their
-glow runs by day too.
+glow runs by day too, and Bloom width blends in a copy blurred again at a
+sixteenth, so light spreads into a soft haze rather than a tight halo. Warmth
+leans the light gold and the shade blue along a tint with no luma in it, so
+nothing gets brighter or darker. Glow past about 0.3 fills a sky's gradient in
+and flattens it, which is why both sit at 0.26. LR keeps Bloom width and Warmth
+at 0, so it draws what it did.
 
 XIII-2 lays a grey veil over its sunlit places, the desert at dusk, New Bodhum,
 Academia's streets, and its dark rooms have none, so no fixed curve suits both.

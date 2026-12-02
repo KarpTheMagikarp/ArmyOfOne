@@ -134,7 +134,7 @@
         {
           "source": "assets/mods/reshade/Fabula-Lous Shader LR.ini",
           "target": "ReShade/Fabula-Lous Shader.ini",
-          "sha256": "f90077b2e5faed58a1e5fd8eab2b4093e9b2275eb3cad40ec99ea201394adf26",
+          "sha256": "37b7b49fa8768daf62a61426c255bd87f9b8df560bb23382cdbcec3302b374b7",
           "config": true,
           "was": [
             "ReShade/Crystarium.ini"
@@ -178,7 +178,7 @@
         {
           "source": "assets/mods/reshade/reshade-shaders/Shaders/FabulaLous.fx",
           "target": "ReShade/reshade-shaders/Shaders/FabulaLous.fx",
-          "sha256": "250dcd0cae861697df70f5227bbb8cf4c14e68ff0372e0d94bbb5f472b399b71"
+          "sha256": "c1fea2f589c678d168223bf84dd1970b29058fa4bdd1b1c506a24cded19afe6f"
         },
         {
           "source": "assets/mods/reshade/reshade-shaders/Textures/AreaTex.png",
@@ -208,7 +208,7 @@
       "ui_job_id": "reshade",
       "in_mods": true,
       "credit": "ReShade by crosire (BSD 3-Clause), SMAA, LumaSharpen, Curves and Vibrance from CeeJay.dk's SweetFX (MIT), the Fabula-Lous Shader preset and its grade by Cody Le",
-      "player_note": "Fabula-Lous Shader, a ReShade preset I made for this patcher: smoother edges, sharper detail, and a little more contrast and color. Press Home in game to open ReShade's menu.",
+      "player_note": "Fabula-Lous Shader, a ReShade preset I made for this patcher: smoother edges, sharper detail, richer color, more depth and a soft glow off the light. Press Home in game to open ReShade's menu.",
       "notes": "the same ReShade 6.8, Fabula-Lous Shader preset and shaders as XIII's, file for file and pin for pin. ffxiii.json says where each comes from and why the two settings files are config.\n\nLR's NovaFix sits in the game's root beside LRFF13.exe, so the ReShade folder does too. NovaFix turns LR's presentation controls off, but D3D9Backend isn't one of them: performance_settings.cpp reads it for every title, so Automatic takes ReShade\\d3d9.dll here the same as in the other two.\n\nHome is ReShade's menu key here as on the other two, and the text box NovaFix restores for renaming schemata, map markers and the White Chocobo takes Home as the start of the line. ReShade hears it first, so Home while typing a name opens its menu as well, and Home again shuts it. Left that way: one key across all three games beats a different one for a single screen."
     },
     {
