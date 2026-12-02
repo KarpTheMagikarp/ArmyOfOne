@@ -137,7 +137,7 @@ After SMAA (High: 16 edge steps, 8 diagonal) and LumaSharpen.
   rebuilt each frame by bisection) to get light back, Exposure and the glow are
   added as light, and it's shown through AgX again. With nothing added the
   round trip is within half a level.
-- **XIII.** Contrast 0.30, Highlights 0.05, Vibrance 0.21, Clarity 0.70, Glow
+- **XIII.** Contrast 0.30, Highlights 0.05, Vibrance 0.21, Clarity 0.30, Glow
   0.16, Bloom width 0.5 (a sixteenth size blur blended into the glow), Warmth
   0.055 (gold light, blue shade), Filmic on at Exposure 0.3. Places like Orphan's Cradle are already near
   white in the game.

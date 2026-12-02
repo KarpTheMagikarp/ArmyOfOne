@@ -53,7 +53,7 @@ FabulaLous.fx are this patcher's own.
                      LumaSharpen's default and clamped as tight, then contrast
                      at 0.30 on luma, Highlights at 0.05 (the bright end down
                      by up to 9.5 levels of 255), vibrance at 0.21, Clarity
-                     0.70, Glow 0.16 at Bloom width 0.5, Warmth 0.055, and
+                     0.30, Glow 0.16 at Bloom width 0.5, Warmth 0.055, and
                      Filmic on at Exposure 0.3. Nothing reads depth. XIII's.
 
     Fabula-Lous Shader XIII-2.ini
@@ -63,8 +63,8 @@ FabulaLous.fx are this patcher's own.
                      under its own section: Haze 0.45, contrast 0.30,
                      Highlights 0.02, vibrance 0.21, Clarity 0.25, Glow 0.16,
                      Bloom width 0.5, Warmth 0.055, Filmic on at Exposure 0.3.
-                     Clarity sits lower than XIII's since Sunleth's leaves and
-                     petals go crunchy well before stone does.
+                     Clarity sits a touch under XIII's since Sunleth's leaves
+                     and petals go crunchy before stone does.
                      The small pull keeps the
                      S-curve from clipping more of the bright end than the game
                      does: with none, the sunset went from 17% of the frame
