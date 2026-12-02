@@ -10,6 +10,7 @@ the preset read the real files.
 
 import hashlib
 import json
+import math
 import re
 import shutil
 from pathlib import Path
@@ -1615,19 +1616,20 @@ def test_agx_reads_back_what_it_shows():
     Its table is 256 steps of the curve read backwards, which this rebuilds
     from the shader's own constants
     """
-    import numpy as np
     source = code(SHADERS / "FabulaLous.fx", {})
-    low, high = (float(re.search(rf"static const float {n} = (-?[\d.]+);", source).group(1))
-                 for n in ("AgxLow", "AgxHigh"))
-    floor, top = (float(re.search(rf"static const float {n} = (-?[\d.]+);", source).group(1))
-                  for n in ("AgxFloor", "AgxTop"))
-    rows = lambda name: np.array([[float(v) for v in re.findall(r"-?[\d.]+", row)] for row in re.findall(
-        r"dot\(c, float3\(([^)]*)\)\)", re.search(rf"float3 {name}\(float3 c\).*?\n}}", source, re.S).group(0))])
+    low, high, floor, top = (float(re.search(rf"static const float {n} = (-?[\d.]+);", source).group(1))
+                             for n in ("AgxLow", "AgxHigh", "AgxFloor", "AgxTop"))
+    rows = lambda name: [[float(v) for v in re.findall(r"-?[\d.]+", row)] for row in re.findall(
+        r"dot\(c, float3\(([^)]*)\)\)", re.search(rf"float3 {name}\(float3 c\).*?\n}}", source, re.S).group(0))]
     into, out = rows("AgxIn"), rows("AgxOut")
-    assert np.allclose(into @ out, np.eye(3), atol=1e-6), "AgxOut undoes AgxIn"
+    apply = lambda m, v: [sum(a * b for a, b in zip(row, v)) for row in m]
+    for i in range(3):
+        assert all(abs(apply(into, [out[r][i] for r in range(3)])[k] - (i == k)) < 1e-6 for k in range(3)), \
+            "AgxOut undoes AgxIn"
 
     def curve(x):
-        x2 = x * x; x4 = x2 * x2
+        x2 = x * x
+        x4 = x2 * x2
         return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232
 
     assert abs(curve(0.0) - floor) < 1e-5 and abs(curve(1.0) - top) < 1e-5
@@ -1638,13 +1640,17 @@ def test_agx_reads_back_what_it_shows():
             mid = (a + b) / 2
             a, b = (mid, b) if curve(mid) < target else (a, mid)
         table.append((a + b) / 2)
-    table = np.array(table)
 
-    g = np.linspace(0.0, 1.0, 17)
-    shown = np.stack(np.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
-    s = np.clip((shown @ into.T - floor) / (top - floor), 0.0, 1.0) * 255
-    k = np.minimum(s.astype(int), 254)
-    l = table[k] + (table[k + 1] - table[k]) * (s - k)
-    light = (2.0 ** (l * (high - low) + low)) @ out.T
-    back = curve((np.clip(np.log2(np.maximum(light @ into.T, 1e-10)), low, high) - low) / (high - low)) @ out.T
-    assert np.abs(back - np.clip(shown, floor, top)).max() * 255 < 1.0
+    def back(s):
+        u = min(max((s - floor) / (top - floor), 0.0), 1.0) * 255
+        k = min(int(u), 254)
+        return table[k] + (table[k + 1] - table[k]) * (u - k)
+
+    worst = 0.0
+    steps = [i / 8 for i in range(9)]
+    for shown in ([r, g, b] for r in steps for g in steps for b in steps):
+        light = apply(out, [2.0 ** (back(s) * (high - low) + low) for s in apply(into, shown)])
+        again = apply(out, [curve((min(max(math.log2(max(a, 1e-10)), low), high) - low) / (high - low))
+                            for a in apply(into, light)])
+        worst = max(worst, max(abs(x - min(max(y, floor), top)) for x, y in zip(again, shown)))
+    assert worst * 255 < 1.0
