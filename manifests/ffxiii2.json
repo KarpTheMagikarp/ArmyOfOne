@@ -224,7 +224,7 @@
         {
           "source": "assets/mods/reshade/Fabula-Lous Shader XIII-2.ini",
           "target": "ReShade/Fabula-Lous Shader.ini",
-          "sha256": "4104ee432b1200479cd9ceff54173ccb64e721003c2f59ba64de42a5416944c2",
+          "sha256": "e3d0ba1746b1690334bc3710397872066e54ebfb294bfc68dcd916ed4c4ea8d1",
           "config": true,
           "was": [
             "ReShade/Crystarium.ini"
@@ -268,7 +268,7 @@
         {
           "source": "assets/mods/reshade/reshade-shaders/Shaders/FabulaLous.fx",
           "target": "ReShade/reshade-shaders/Shaders/FabulaLous.fx",
-          "sha256": "f87e9345275315166884107d4c81ffc3747a8ffc705cf12f44a85f5074f956f6"
+          "sha256": "b082c9e8da1f8687bbe8352531dc4780c6c068c7da61dff716fc738ee0726a02"
         },
         {
           "source": "assets/mods/reshade/reshade-shaders/Textures/AreaTex.png",

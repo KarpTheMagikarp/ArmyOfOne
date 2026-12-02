@@ -147,7 +147,7 @@ After SMAA (High: 16 edge steps, 8 diagonal) and LumaSharpen.
   Above 8% of white, up to 45% of it comes off, at most a quarter of the range,
   as one lift per pixel off its darkest channel so hues hold. On a big drop
   (a cut to a dark room) the veil follows the frame's own level instead of
-  crushing it. Contrast 0.30, Highlights 0.02, Vibrance 0.21, Clarity 0.70,
+  crushing it. Contrast 0.30, Highlights 0.02, Vibrance 0.21, Clarity 0.25,
   Glow 0.16, Bloom width 0.5, Warmth 0.055, Filmic on at Exposure 0.3.
 - **LR** (`FABULA_LIFT`). LR has a day/night clock, so it reads a quarter-size
   frame every frame (brightest cell, mean, veil) on the same 32x18 grid,
