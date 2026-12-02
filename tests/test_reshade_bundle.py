@@ -503,8 +503,11 @@ def test_every_value_in_the_preset_is_a_setting_its_effect_has_in_range(game):
 
 
 @pytest.mark.parametrize("game", list(PRESETS))
-def test_the_look_stays_gentle(game):
-    """subtle is the brief: a preset that reads as a filter gets turned off"""
+def test_the_look_stays_in_bounds(game):
+    """
+    it's meant to show next to the game's own launcher settings, which the first
+    gentle version didn't, but a preset that reads as a filter still gets turned off
+    """
     preset = ini((BUNDLE / PRESETS[game]).read_text(encoding="utf-8"))
     assert float(preset["LumaSharpen.fx"]["sharp_strength"]) <= 0.65
     assert float(preset["LumaSharpen.fx"]["sharp_clamp"]) <= 0.05
@@ -514,7 +517,7 @@ def test_the_look_stays_gentle(game):
         # FFXIII's brightest places are near white already, so the bright end
         # comes down a little, never up, and never so far it reads as a dimmer
         assert 0 < float(grade["Highlights"]) <= 0.08
-        assert 0 < float(grade["Vibrance"]) <= 0.2
+        assert 0 < float(grade["Vibrance"]) <= 0.6
         assert "Haze" not in grade
     elif game == "lr":
         # LR's top is stretched up only as far as each frame has room, so the
@@ -527,11 +530,15 @@ def test_the_look_stays_gentle(game):
     else:
         # XIII-2's veil coming off darkens the hazy places, so the bright end
         # only comes down enough that the S-curve doesn't clip more of it than
-        # the game does, and the colour asked for goes to the slider's top,
-        # which is as far as it stays inside
+        # the game does
         assert 0 < float(grade["Highlights"]) <= 0.03
-        assert 0 < float(grade["Vibrance"]) <= 0.25
+        assert 0 < float(grade["Vibrance"]) <= 0.6
         assert 0 < float(grade["Haze"]) <= 0.5
+    if game != "lr":
+        # strong enough to see, short of stone turning to crunchy texture or the
+        # sky blooming over everything under it
+        assert 0 < float(grade["Clarity"]) <= 0.6
+        assert 0 < float(grade["Glow"]) <= 0.4
     # predication and depth edges both read the depth buffer, which nothing
     # here counts on ReShade finding in a D3D9 game
     assert preset["SMAA.fx"]["PredicationEnabled"] == "0"
@@ -558,9 +565,9 @@ def test_the_grades_own_defaults_are_the_presets():
 
 def test_only_xiii2s_preset_turns_the_haze_on():
     """
-    XIII compiles the grade as it was, one pass and nothing kept between
-    frames, so it draws what it did. LR's blurs its frame small first, for the
-    local contrast and the glow, and XIII-2's measures its frame first
+    every game blurs its frame small first, for the local contrast and the
+    glow. XIII keeps nothing between frames, LR reads its frame off that copy,
+    and XIII-2's measures its frame before any of it
     """
     grade = SHADERS / "FabulaLous.fx"
     xiii = ini((BUNDLE / PRESETS["ff13"]).read_text(encoding="utf-8"))
@@ -592,22 +599,33 @@ def test_only_xiii2s_preset_turns_the_haze_on():
         assert re.search(rf"texture {name} \{{[^}}]*Format = RGBA32F;", lifted), name
     assert re.search(r'source\s*=\s*"frametime"', lifted), "settles by time, not by frames"
     assert {"Whites", "Blacks", "Clarity", "Glow", "Haze"} <= set(uniforms(grade, {"FABULA_LIFT": "1"}))
-    assert not {"Whites", "Blacks", "Clarity", "Glow"} & set(uniforms(grade, {}))
+    assert {"Clarity", "Glow"} <= set(uniforms(grade, {}))
+    assert not {"Whites", "Blacks", "Hud", "Haze"} & set(uniforms(grade, {}))
 
     plain = code(grade, {})
-    assert len(re.findall(r"\bpass\b", plain)) == 1 and "texture" not in plain
-    assert "Haze" not in uniforms(grade, {})
+    assert re.findall(r"\bpass\b\s*(\w*)", plain) == [
+        "Quarter", "Across", "Down", "Bright", "GlowAcross", "GlowDown", ""]
+    # the same four small textures LR blurs into, and nothing kept between frames
+    assert re.findall(r"texture (\w+)", plain) == [
+        "FabulaQuarterTex", "FabulaSoftTex", "FabulaGlowTex", "FabulaGlowSoftTex"]
+    assert "frametime" not in plain
     hazy = code(grade, {"FABULA_HAZE": "1"})
     # measured before the grade reads it, which is the last pass, and kept for
     # the next frame's settling
     passes = re.findall(r"\bpass\b\s*(\w*)", hazy)
-    assert passes == ["Dark", "Grid", "Rows", "Cols", "Now", "Level", "Keep", ""]
+    assert passes == ["Dark", "Grid", "Rows", "Cols", "Now", "Level", "Keep",
+                      "Quarter", "Across", "Down", "Bright", "GlowAcross", "GlowDown", ""]
     targets = re.findall(r"RenderTarget\s*=\s*(\w+)", hazy)
     assert targets == ["FabulaDarkTex", "FabulaGridTex", "FabulaRowsTex", "FabulaColsTex",
-                       "FabulaNowTex", "FabulaLevelTex", "FabulaLastTex"]
+                       "FabulaNowTex", "FabulaLevelTex", "FabulaLastTex",
+                       "FabulaQuarterTex", "FabulaSoftTex", "FabulaQuarterTex",
+                       "FabulaGlowTex", "FabulaGlowSoftTex", "FabulaGlowTex"]
     shaders = re.findall(r"PixelShader\s*=\s*(\w+)", hazy)
     assert shaders == ["FabulaDarkPass", "FabulaGridPass", "FabulaRowsPass", "FabulaColsPass",
-                       "FabulaNowPass", "FabulaLevelPass", "FabulaKeepPass", "FabulaLousPass"]
+                       "FabulaNowPass", "FabulaLevelPass", "FabulaKeepPass",
+                       "FabulaQuarterPass", "FabulaAcrossPass", "FabulaDownPass",
+                       "FabulaBrightPass", "FabulaGlowAcrossPass", "FabulaGlowDownPass",
+                       "FabulaLousPass"]
     assert re.search(r'source\s*=\s*"frametime"', hazy), "settles by time, not by frames"
     # the settling creeps in steps finer than half precision has, so the level is float
     for name in ("FabulaNowTex", "FabulaLevelTex", "FabulaLastTex"):
@@ -706,11 +724,17 @@ def test_the_haze_measures_and_settles_the_way_its_readme_says():
     assert re.search(r"float now = tex2Dlod\(FabulaNow,", body("FabulaLousPass"))
 
 
-def test_the_vibrance_slider_stops_where_every_channel_stays_inside():
-    """the fade over the last quarter to black or white only holds them in up to 0.25"""
+def test_the_vibrance_slider_never_pushes_a_channel_outside():
+    """
+    the fade over the last quarter to black or white only holds them in up to
+    0.25, so past that the push stops at the room the pixel has
+    """
     grade = SHADERS / "FabulaLous.fx"
-    assert bound(uniforms(grade)["Vibrance"][1], "ui_max") <= 0.25
-    assert re.search(r"saturate\(4\.0 \* min\(bottom", code(grade)), "the quarter the fade runs over"
+    assert bound(uniforms(grade)["Vibrance"][1], "ui_max") <= 1.0
+    source = code(grade)
+    assert re.search(r"saturate\(4\.0 \* min\(bottom", source), "the quarter the fade runs over"
+    assert "min((1.0 - graded) / max(top - graded, 1e-5), graded / max(graded - bottom, 1e-5))" in source
+    assert "min(1.0 + push * edge, max(room, 1.0))" in source
 
 
 def test_reshade_ini_reads_everything_from_its_own_folder():

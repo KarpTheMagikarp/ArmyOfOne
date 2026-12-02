@@ -224,7 +224,7 @@
         {
           "source": "assets/mods/reshade/Fabula-Lous Shader XIII-2.ini",
           "target": "ReShade/Fabula-Lous Shader.ini",
-          "sha256": "4a409a68b9b1c0ea72d59cb62da002a987dec448213f276958dbcddd91bc553d",
+          "sha256": "a68d2fb015dc98b7cf501de76947bd598ea6ce2f5166609aca24b115bc5db7b0",
           "config": true,
           "was": [
             "ReShade/Crystarium.ini"
@@ -268,7 +268,7 @@
         {
           "source": "assets/mods/reshade/reshade-shaders/Shaders/FabulaLous.fx",
           "target": "ReShade/reshade-shaders/Shaders/FabulaLous.fx",
-          "sha256": "1e75fea4372cc72551510cbf333edcb2c5adb3fff21b88f3a945a0b2fcc7681a"
+          "sha256": "250dcd0cae861697df70f5227bbb8cf4c14e68ff0372e0d94bbb5f472b399b71"
         },
         {
           "source": "assets/mods/reshade/reshade-shaders/Textures/AreaTex.png",
@@ -298,7 +298,7 @@
       "ui_job_id": "reshade",
       "in_mods": true,
       "credit": "ReShade by crosire (BSD 3-Clause), SMAA, LumaSharpen, Curves and Vibrance from CeeJay.dk's SweetFX (MIT), the Fabula-Lous Shader preset and its grade by Cody Le",
-      "player_note": "Fabula-Lous Shader, a ReShade preset I made for this patcher: smoother edges, sharper detail, and a little more contrast and color. Press Home in game to open ReShade's menu.",
+      "player_note": "Fabula-Lous Shader, a ReShade preset I made for this patcher: smoother edges, sharper detail, richer color, more depth and a soft glow off the light. Press Home in game to open ReShade's menu.",
       "notes": "the same ReShade 6.8 and shaders as XIII's, file for file and pin for pin, with a preset of XIII-2's own: Fabula-Lous Shader XIII-2.ini goes in under the same name, so ReShade.ini, the row and the drawer don't tell them apart. It turns on FABULA_HAZE in FabulaLous.fx, which measures how far the frame's darkest level sits off black and takes that veil off hazy places (the desert at dusk, New Bodhum, Academia's streets) while a dark room, which has none, keeps its shadows, one lift per pixel so hues stay put, with contrast at 0.12, a small pull on the bright end (0.02) and vibrance at 0.24. ffxiii.json says where each file comes from and why the two settings files are config.\n\nit goes in a ReShade folder beside XIII-2's NovaFix in alba_data\\prog\\win\\bin. NovaFix's renderer pick is one piece of code for every title (d3d9/backend.cpp): on Automatic it takes ReShade\\d3d9.dll beside the proxy, after d3d9_chain.dll and before the system's."
     },
     {

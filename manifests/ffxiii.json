@@ -238,7 +238,7 @@
         {
           "source": "assets/mods/reshade/Fabula-Lous Shader.ini",
           "target": "ReShade/Fabula-Lous Shader.ini",
-          "sha256": "5bafe7c075bb268918ba1e200eee32157b6bb3454485b1c79ca465c958dbc223",
+          "sha256": "78ee13f99b579d9843a41803733673767139995de732a3b9700b5275f500ffc1",
           "config": true,
           "was": [
             "ReShade/Crystarium.ini"
@@ -282,7 +282,7 @@
         {
           "source": "assets/mods/reshade/reshade-shaders/Shaders/FabulaLous.fx",
           "target": "ReShade/reshade-shaders/Shaders/FabulaLous.fx",
-          "sha256": "1e75fea4372cc72551510cbf333edcb2c5adb3fff21b88f3a945a0b2fcc7681a"
+          "sha256": "250dcd0cae861697df70f5227bbb8cf4c14e68ff0372e0d94bbb5f472b399b71"
         },
         {
           "source": "assets/mods/reshade/reshade-shaders/Textures/AreaTex.png",
@@ -312,7 +312,7 @@
       "ui_job_id": "reshade",
       "in_mods": true,
       "credit": "ReShade by crosire (BSD 3-Clause), SMAA, LumaSharpen, Curves and Vibrance from CeeJay.dk's SweetFX (MIT), the Fabula-Lous Shader preset and its grade by Cody Le",
-      "player_note": "Fabula-Lous Shader, a ReShade preset I made for this patcher: smoother edges, sharper detail, and a little more contrast and color. Press Home in game to open ReShade's menu.",
+      "player_note": "Fabula-Lous Shader, a ReShade preset I made for this patcher: smoother edges, sharper detail, richer color, more depth and a soft glow off the light. Press Home in game to open ReShade's menu.",
       "notes": "ReShade 6.8.0 (official 32-bit ReShade32.dll, BSD 3-Clause, licence beside it) as ReShade\\d3d9.dll beside NovaFix, the one way NovaFix loads it (backend.cpp, after d3d9_chain.dll). SweetFX's SMAA, LumaSharpen, Curves and Vibrance (MIT) and crosire's ReShade.fxh/ReShadeUI.fxh (CC0) ship with it. Fabula-Lous Shader.ini, ReShade.ini and FabulaLous.fx are ours. ReShade rewrites its ini and preset as they're tweaked, so a changed one stays and ours lands as .new; status goes by the dll and shaders. `was` renames the old Crystarium.ini preset (engine.renamed_bundled). a ReShade of the user's own in that folder is left alone. in_mods puts it under Installed with a Remove."
     },
     {

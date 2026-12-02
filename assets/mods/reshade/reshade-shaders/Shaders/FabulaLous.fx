@@ -1,10 +1,15 @@
-// Fabula-Lous Shader's grade: contrast and vibrance in one pass, tuned for FFXIII.
-// The game draws its brightest places near white already (Orphan's Cradle, the haze
-// over Nautilus Park), and a plain S-curve lifts that end further still. This keeps
-// the S-curve under mid-grey, brings the bright end down a touch instead, and eases
-// vibrance off before it'd push a channel past white or black. The S-curve and the
-// vibrance rule are CeeJay.dk's, from SweetFX's Curves and Vibrance (MIT,
+// Fabula-Lous Shader's grade, tuned for FFXIII: contrast, vibrance, local contrast
+// and a soft glow. The game draws its brightest places near white already (Orphan's
+// Cradle, the haze over Nautilus Park), and a plain S-curve lifts that end further
+// still. This keeps the S-curve under mid-grey, brings the bright end down a touch
+// instead, and never lets vibrance push a channel past white or black. The S-curve
+// and the vibrance rule are CeeJay.dk's, from SweetFX's Curves and Vibrance (MIT,
 // LICENSE-SweetFX.txt).
+//
+// Every game gets local contrast, so stone, crystal and cloth read as having depth,
+// and a glow off the brightest light, both off a quarter and an eighth size copy of
+// the frame. The first version left them to LR and kept XIII and XIII-2 one gentle
+// pass, and next to the game's own launcher settings that read as no change at all.
 //
 // XIII-2's preset sets FABULA_HAZE as well. XIII-2 lays a grey veil over its sunlit
 // places (the desert at dusk, New Bodhum, Academia's streets) that a fixed curve
@@ -30,18 +35,24 @@
 
 // each game's look is its preset's, so Reset in ReShade's menu lands on it
 #if FABULA_HAZE
-	#define FABULA_CONTRAST 0.12
+	#define FABULA_CONTRAST 0.18
 	#define FABULA_HIGHLIGHTS 0.02
-	#define FABULA_VIBRANCE 0.24
+	#define FABULA_VIBRANCE 0.55
+	#define FABULA_CLARITY 0.50
+	#define FABULA_GLOW 0.35
 #else
 	#if FABULA_LIFT
 		#define FABULA_CONTRAST 0.14
 		#define FABULA_HIGHLIGHTS 0.02
 		#define FABULA_VIBRANCE 0.10
+		#define FABULA_CLARITY 0.25
+		#define FABULA_GLOW 0.06
 	#else
-		#define FABULA_CONTRAST 0.15
+		#define FABULA_CONTRAST 0.20
 		#define FABULA_HIGHLIGHTS 0.05
-		#define FABULA_VIBRANCE 0.12
+		#define FABULA_VIBRANCE 0.50
+		#define FABULA_CLARITY 0.50
+		#define FABULA_GLOW 0.35
 	#endif
 #endif
 
@@ -58,9 +69,30 @@ uniform float Highlights < __UNIFORM_SLIDER_FLOAT1
 > = FABULA_HIGHLIGHTS;
 
 uniform float Vibrance < __UNIFORM_SLIDER_FLOAT1
-	ui_min = 0.0; ui_max = 0.25;
+	ui_min = 0.0; ui_max = 1.0;
 	ui_tooltip = "Saturates dull colours more than vivid ones, easing off toward white and black and never pushing past either.";
 > = FABULA_VIBRANCE;
+
+uniform float Clarity < __UNIFORM_SLIDER_FLOAT1
+	ui_min = 0.0; ui_max = 1.0;
+	ui_tooltip = "Local contrast: the detail against a blur of the frame around it, strongest in the mids. Hard edges are held back so nothing halos.";
+> = FABULA_CLARITY;
+
+uniform float Glow < __UNIFORM_SLIDER_FLOAT1
+	ui_min = 0.0; ui_max = 0.5;
+	ui_tooltip = "A soft glow off the brightest light, screened on so it never clips anything that wasn't already white. In LR it's a night thing, gone by day, when the light is everywhere.";
+> = FABULA_GLOW;
+
+// the frame at a quarter, blurred there, and its bright part at an eighth. Each
+// blur's halves ping-pong through the Soft texture, so four textures hold six passes
+texture FabulaQuarterTex { Width = BUFFER_WIDTH / 4; Height = BUFFER_HEIGHT / 4; Format = RGBA16F; };
+texture FabulaSoftTex { Width = BUFFER_WIDTH / 4; Height = BUFFER_HEIGHT / 4; Format = RGBA16F; };
+texture FabulaGlowTex { Width = BUFFER_WIDTH / 8; Height = BUFFER_HEIGHT / 8; Format = RGBA16F; };
+texture FabulaGlowSoftTex { Width = BUFFER_WIDTH / 8; Height = BUFFER_HEIGHT / 8; Format = RGBA16F; };
+sampler FabulaQuarter { Texture = FabulaQuarterTex; };
+sampler FabulaSoft { Texture = FabulaSoftTex; };
+sampler FabulaGlow { Texture = FabulaGlowTex; };
+sampler FabulaGlowSoft { Texture = FabulaGlowSoftTex; };
 
 #if FABULA_LIFT
 uniform float Whites < __UNIFORM_SLIDER_FLOAT1
@@ -73,32 +105,11 @@ uniform float Blacks < __UNIFORM_SLIDER_FLOAT1
 	ui_tooltip = "How far the shadows come down toward black, eased in so nothing under them crushes. Off by default: LR's night and shade are already as dark as they read well.";
 > = 0.0;
 
-uniform float Clarity < __UNIFORM_SLIDER_FLOAT1
-	ui_min = 0.0; ui_max = 1.0;
-	ui_tooltip = "Local contrast: the detail against a blur of the frame around it, strongest in the mids. Hard edges are held back so nothing halos.";
-> = 0.25;
-
-uniform float Glow < __UNIFORM_SLIDER_FLOAT1
-	ui_min = 0.0; ui_max = 0.4;
-	ui_tooltip = "A soft glow off the brightest light, screened on so it never clips anything that wasn't already white. Full at night, gone by day, when the light is everywhere. Kept low so lamps don't bloom over the dark around them.";
-> = 0.06;
-
 uniform float Hud < __UNIFORM_SLIDER_FLOAT1
 	ui_min = 0.0; ui_max = 1.0;
 	ui_label = "HUD backdrop";
 	ui_tooltip = "How much of the game's own picture is kept behind the field HUD, the gauge bottom left and the map top right, so it reads as clearly as the game drew it. Only at 16:9, where LR puts them.";
 > = 1.0;
-
-// the frame at a quarter, blurred there, and its bright part at an eighth. Each
-// blur's halves ping-pong through the Soft texture, so four textures hold six passes
-texture FabulaQuarterTex { Width = BUFFER_WIDTH / 4; Height = BUFFER_HEIGHT / 4; Format = RGBA16F; };
-texture FabulaSoftTex { Width = BUFFER_WIDTH / 4; Height = BUFFER_HEIGHT / 4; Format = RGBA16F; };
-texture FabulaGlowTex { Width = BUFFER_WIDTH / 8; Height = BUFFER_HEIGHT / 8; Format = RGBA16F; };
-texture FabulaGlowSoftTex { Width = BUFFER_WIDTH / 8; Height = BUFFER_HEIGHT / 8; Format = RGBA16F; };
-sampler FabulaQuarter { Texture = FabulaQuarterTex; };
-sampler FabulaSoft { Texture = FabulaSoftTex; };
-sampler FabulaGlow { Texture = FabulaGlowTex; };
-sampler FabulaGlowSoft { Texture = FabulaGlowSoftTex; };
 
 // what the frame is, off the blurred quarter: per 32x18 cell its mean luma and
 // darkest channel, then the frame's veil, brightest cell and mean this frame,
@@ -264,7 +275,6 @@ float FabulaKeepPass(float4 position : SV_Position, float2 texcoord : TexCoord) 
 }
 #endif
 
-#if FABULA_LIFT
 float4 FabulaQuarterPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
 {
 	// four bilinear taps a pixel off the 4x4 block's centre, each the mean of 2x2,
@@ -307,7 +317,8 @@ float4 FabulaDownPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 
 float4 FabulaBrightPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
 {
-	// LR's brightest sits around three quarters, so the glow starts at half
+	// LR's brightest sits around three quarters, so the glow starts at half. XIII's
+	// sits higher, which only means more of its light glows, and that's the look
 	float4 c = tex2D(FabulaQuarter, texcoord);
 	return float4(c.rgb * smoothstep(0.5, 0.85, c.a), 1.0);
 }
@@ -322,6 +333,7 @@ float4 FabulaGlowDownPass(float4 position : SV_Position, float2 texcoord : TexCo
 	return Blur(FabulaGlowSoft, texcoord, float2(0.0, 8.0 * BUFFER_RCP_HEIGHT), 4.0);
 }
 
+#if FABULA_LIFT
 float4 FabulaCellPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
 {
 	// 16 bilinear taps over the cell, off a frame already blurred past a cell's
@@ -405,6 +417,8 @@ float Shoulder(float x)
 float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
 {
 	float3 color = tex2D(ReShade::BackBuffer, texcoord).rgb;
+	// the frame as it came in, which is what the quarter copy was made from
+	float source = dot(color, float3(0.2126, 0.7152, 0.0722));
 #if FABULA_LIFT
 	float3 game = color;
 #endif
@@ -426,7 +440,6 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 #endif
 
 #if FABULA_LIFT
-	float source = dot(color, float3(0.2126, 0.7152, 0.0722));
 	float sourceTop = max(color.r, max(color.g, color.b));
 	float sourceTint = (sourceTop - min(color.r, min(color.g, color.b))) / max(sourceTop, 1e-5);
 	float4 frame = tex2Dlod(FabulaRead, float4(0.5, 0.5, 0.0, 0.0));
@@ -483,10 +496,14 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 
 	// eased out over the last quarter of the way to black or white, so a dark blue
 	// doesn't flick between no push and a full one a level apart, and up to Vibrance
-	// 0.25 every channel stays inside. The shift above can still take a saturated
-	// colour's channel past black or white, as Curves does: no push there, and it clips
+	// 0.25 that's enough to keep every channel inside. Past that the push is capped
+	// at the room this pixel has, the scale that lands its top channel on white or
+	// its bottom one on black, so a strong push stops at the edge rather than
+	// clipping a hue off. The shift above can still take a saturated colour's channel
+	// past black or white, as Curves does: no push there, and it clips
 	float edge = saturate(4.0 * min(bottom / max(top, 1e-5), (1.0 - top) / max(1.0 - bottom, 1e-5)));
-	color = graded + (color - graded) * (1.0 + push * edge);
+	float room = min((1.0 - graded) / max(top - graded, 1e-5), graded / max(graded - bottom, 1e-5));
+	color = graded + (color - graded) * min(1.0 + push * edge, max(room, 1.0));
 
 #if FABULA_LIFT
 	// white cloth and stone in shade, lit by the sky, are a little blue in the
@@ -501,6 +518,8 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	float nowLuma = dot(color, float3(0.2126, 0.7152, 0.0722));
 	color = nowLuma + (color - nowLuma) * lerp(1.0, keep, neutral);
 
+#endif
+
 	// the detail measured on the frame as it came in, before the stretch made it
 	// bigger, and squashed so a hard edge (a sign, the HUD) gets far less than its
 	// size. Weighted to the mids, where it's texture rather than a highlight
@@ -509,9 +528,10 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	float mid = dot(color, float3(0.2126, 0.7152, 0.0722));
 	color += Clarity * detail * 4.0 * saturate(mid) * saturate(1.0 - mid);
 
-	// screened, so it can take a pixel toward white but never past it, and
+	// screened, so it can take a pixel toward white but never past it
+#if FABULA_LIFT
 	// stretched the way the frame's top was so it matches what it glows off. A
-	// lamp in the dark glows; a frame lit everywhere would only wash out
+	// lamp in the dark glows; a lit LR frame would only wash out
 	float3 glow = saturate(tex2D(FabulaGlow, texcoord).rgb * stretch);
 	color = 1.0 - (1.0 - saturate(color)) * (1.0 - Glow * (1.0 - smoothstep(0.3, 0.55, steady.b)) * glow);
 
@@ -519,18 +539,23 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	// darker ground under a dark gauge and outlined numbers. The game's softer
 	// picture there is what the HUD was drawn against
 	color = lerp(saturate(color), game, Hud * HudMask(texcoord));
+#else
+	// XIII and XIII-2 have no clock, so their light glows by day too. That bloom
+	// off sunlit stone and crystal is most of what makes the look read
+	float3 glow = saturate(tex2D(FabulaGlow, texcoord).rgb);
+	color = 1.0 - (1.0 - saturate(color)) * (1.0 - Glow * glow);
 #endif
 
 	return saturate(color);
 }
 
 #if FABULA_HAZE
-technique FabulaLous < ui_label = "Fabula-Lous XIII-2"; ui_tooltip = "The preset's grade for XIII-2: the veil off hazy places, contrast, vibrance."; >
+technique FabulaLous < ui_label = "Fabula-Lous XIII-2"; ui_tooltip = "The preset's grade for XIII-2: the veil off hazy places, contrast, vibrance, local contrast, a soft glow."; >
 #else
 	#if FABULA_LIFT
 technique FabulaLous < ui_label = "Fabula-Lous LR"; ui_tooltip = "The preset's grade for Lightning Returns, read off each frame: the top stretched as far as it has room, a lit frame's haze off, the shadows down, local contrast, a glow at night, contrast, vibrance."; >
 	#else
-technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grade: contrast, a calmer bright end, vibrance."; >
+technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grade: contrast, a calmer bright end, vibrance, local contrast, a soft glow."; >
 	#endif
 #endif
 {
@@ -578,7 +603,6 @@ technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grad
 		RenderTarget = FabulaLastTex;
 	}
 #endif
-#if FABULA_LIFT
 	pass Quarter
 	{
 		VertexShader = PostProcessVS;
@@ -597,6 +621,7 @@ technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grad
 		PixelShader = FabulaDownPass;
 		RenderTarget = FabulaQuarterTex;
 	}
+#if FABULA_LIFT
 	pass Cell
 	{
 		VertexShader = PostProcessVS;
@@ -621,6 +646,7 @@ technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grad
 		PixelShader = FabulaKeptPass;
 		RenderTarget = FabulaKeptTex;
 	}
+#endif
 	pass Bright
 	{
 		VertexShader = PostProcessVS;
@@ -639,7 +665,6 @@ technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grad
 		PixelShader = FabulaGlowDownPass;
 		RenderTarget = FabulaGlowTex;
 	}
-#endif
 	pass
 	{
 		VertexShader = PostProcessVS;

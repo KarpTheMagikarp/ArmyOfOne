@@ -22,12 +22,13 @@ FabulaLous.fx are this patcher's own.
 
     reshade-shaders/Shaders/FabulaLous.fx
                      the preset's grade, this patcher's own. Curves' S-curve
-                     and Vibrance's rule in one pass, both CeeJay.dk's and
-                     credited in its header, with the bright end brought down
-                     rather than lifted and vibrance eased off before black or
-                     white. FABULA_HAZE, which only XIII-2's preset sets, adds
-                     the haze passes below; FABULA_LIFT, LR's, the lift below,
-                     in the same one pass. Its defaults are each preset's, so
+                     and Vibrance's rule, both CeeJay.dk's and credited in its
+                     header, with the bright end brought down rather than
+                     lifted and vibrance stopped before black or white, then
+                     local contrast and a soft glow off a quarter and an eighth
+                     size copy of the frame. FABULA_HAZE, which only XIII-2's
+                     preset sets, adds the haze passes below; FABULA_LIFT,
+                     LR's, the lift below. Its defaults are each preset's, so
                      Reset in ReShade's menu lands on the game's own look.
 
     reshade-shaders/Shaders/SMAA.fxh, Textures/AreaTex.png, Textures/SearchTex.png
@@ -50,16 +51,17 @@ FabulaLous.fx are this patcher's own.
                      Ultra's 32 and 16 at a fraction of the cost on 1440p and
                      4K), sharpening a notch under
                      LumaSharpen's default and clamped as tight, then contrast
-                     at 0.15 on luma, Highlights at 0.05 (the bright end down
-                     by up to 9.5 levels of 255) and vibrance at 0.12. Nothing
-                     reads depth. XIII's.
+                     at 0.20 on luma, Highlights at 0.05 (the bright end down
+                     by up to 9.5 levels of 255), vibrance at 0.50, Clarity
+                     0.50 and Glow 0.35. Nothing reads depth. XIII's.
 
     Fabula-Lous Shader XIII-2.ini
                      XIII-2's, put in under the same name as the other, so
                      ReShade.ini and the drawer don't tell them apart. The same
                      SMAA and LumaSharpen, then FabulaLous with FABULA_HAZE=1
-                     under its own section: Haze 0.45, contrast 0.12,
-                     Highlights 0.02, vibrance 0.24. The small pull keeps the
+                     under its own section: Haze 0.45, contrast 0.18,
+                     Highlights 0.02, vibrance 0.55, Clarity 0.50, Glow 0.35.
+                     The small pull keeps the
                      S-curve from clipping more of the bright end than the game
                      does: with none, the sunset went from 17% of the frame
                      with a channel at 255 to 32%; with it, 9%.
@@ -80,9 +82,18 @@ own shot of the Narthex that took the share of the frame with a channel at 255
 from an estimated 10% to 15%. The S-curve stays for the shadows; above mid-grey
 a bump that peaks at 6/7 and is zero at white brings the bright end down
 instead. Vibrance fades out over the brightest third, and eases out over the
-last quarter of the way to black or white, so up to 0.25 it never pushes a
-channel past either and a dark colour never jumps between no push and a full
-one.
+last quarter of the way to black or white, so a dark colour never jumps
+between no push and a full one. That alone holds every channel inside up to
+0.25; past it the push is capped at the room the pixel has, the scale that
+lands its top channel on white or its bottom one on black, so the slider goes
+to 1.0 without clipping a hue off.
+
+The first version stopped there for XIII and XIII-2, and next to the game's
+own launcher settings it read as no change at all. So every game now gets the
+Clarity and Glow LR had: local contrast off a blurred quarter size copy, so
+stone, crystal and cloth read as having depth, and the brightest light blurred
+at an eighth and screened back on. XIII and XIII-2 have no clock, so their
+glow runs by day too.
 
 XIII-2 lays a grey veil over its sunlit places, the desert at dusk, New Bodhum,
 Academia's streets, and its dark rooms have none, so no fixed curve suits both.
