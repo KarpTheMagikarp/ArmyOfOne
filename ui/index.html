@@ -761,7 +761,9 @@ body.busy #workDisc2{opacity:.95;animation:spin 1.15s linear infinite}
 #foot > #maker{position:absolute;left:var(--indent);top:50%;margin-top:calc(var(--gh) / -2);
   opacity:.75;--gh:8px;pointer-events:none;
   transition:opacity calc(.2s * var(--pace)) ease, transform calc(.26s * var(--pace)) cubic-bezier(.15,.95,.25,1)}
-body.m2 #maker{opacity:0;transform:translateX(-26px)}
+/* has to outrank #foot > #maker above, or only the slide applied and the
+   credit sat faded behind the path on every game screen */
+body.m2 #foot > #maker{opacity:0;transform:translateX(-26px)}
 
 /* Mouse users get the neutral glove, always, tracking exactly. No snapping and
    no sprite swapping, because swapping mid-move was the distracting part.
