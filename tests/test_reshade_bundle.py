@@ -10,6 +10,7 @@ the preset read the real files.
 
 import hashlib
 import json
+import math
 import re
 import shutil
 from pathlib import Path
@@ -503,18 +504,21 @@ def test_every_value_in_the_preset_is_a_setting_its_effect_has_in_range(game):
 
 
 @pytest.mark.parametrize("game", list(PRESETS))
-def test_the_look_stays_gentle(game):
-    """subtle is the brief: a preset that reads as a filter gets turned off"""
+def test_the_look_stays_in_bounds(game):
+    """
+    it's meant to show next to the game's own launcher settings, which the first
+    gentle version didn't, but a preset that reads as a filter still gets turned off
+    """
     preset = ini((BUNDLE / PRESETS[game]).read_text(encoding="utf-8"))
     assert float(preset["LumaSharpen.fx"]["sharp_strength"]) <= 0.65
     assert float(preset["LumaSharpen.fx"]["sharp_clamp"]) <= 0.05
     grade = preset["FabulaLous.fx"]
-    assert 0 < float(grade["Contrast"]) <= 0.25
+    assert 0 < float(grade["Contrast"]) <= (0.25 if game == "lr" else 0.35)
     if game == "ff13":
         # FFXIII's brightest places are near white already, so the bright end
         # comes down a little, never up, and never so far it reads as a dimmer
         assert 0 < float(grade["Highlights"]) <= 0.08
-        assert 0 < float(grade["Vibrance"]) <= 0.2
+        assert 0 < float(grade["Vibrance"]) <= 0.8
         assert "Haze" not in grade
     elif game == "lr":
         # LR's top is stretched up only as far as each frame has room, so the
@@ -527,11 +531,22 @@ def test_the_look_stays_gentle(game):
     else:
         # XIII-2's veil coming off darkens the hazy places, so the bright end
         # only comes down enough that the S-curve doesn't clip more of it than
-        # the game does, and the colour asked for goes to the slider's top,
-        # which is as far as it stays inside
+        # the game does
         assert 0 < float(grade["Highlights"]) <= 0.03
-        assert 0 < float(grade["Vibrance"]) <= 0.25
+        assert 0 < float(grade["Vibrance"]) <= 0.8
         assert 0 < float(grade["Haze"]) <= 0.5
+    if game != "lr":
+        # strong enough to see, short of stone turning to crunchy texture or the
+        # sky blooming over everything under it
+        assert 0 < float(grade["Clarity"]) <= 0.8
+        assert 0 < float(grade["Glow"]) <= 0.6
+        # warm light and cool shade, the way a low sun paints a scene, short of
+        # a sepia filter
+        assert 0 < float(grade["Warmth"]) <= 0.1
+    else:
+        # LR's glow is a night thing and keeps the tight halo, and its light
+        # already carries the clock's own colour
+        assert float(grade["Bloom"]) == 0 and float(grade["Warmth"]) == 0
     # predication and depth edges both read the depth buffer, which nothing
     # here counts on ReShade finding in a D3D9 game
     assert preset["SMAA.fx"]["PredicationEnabled"] == "0"
@@ -546,8 +561,12 @@ def test_the_grades_own_defaults_are_the_presets():
     def defaults(defines):
         source = code(SHADERS / "FabulaLous.fx", defines)
         named = dict(re.findall(r"#define\s+(FABULA_\w+)\s+(-?[\d.]+)", source))
-        return {m.group(1): float(named.get(m.group(2), m.group(2))) for m in re.finditer(
+        found = {m.group(1): float(named.get(m.group(2), m.group(2))) for m in re.finditer(
             r"uniform\s+float\s+(\w+)\s*<.*?>\s*=\s*([\w.-]+)\s*;", source, flags=re.S)}
+        # ReShade saves a bool as 1 or 0
+        found.update({m.group(1): float(m.group(2) == "true") for m in re.finditer(
+            r"uniform\s+bool\s+(\w+)\s*<.*?>\s*=\s*(true|false)\s*;", source, flags=re.S)})
+        return found
 
     for game in PRESETS:
         values = ini((BUNDLE / PRESETS[game]).read_text(encoding="utf-8"))["FabulaLous.fx"]
@@ -558,9 +577,9 @@ def test_the_grades_own_defaults_are_the_presets():
 
 def test_only_xiii2s_preset_turns_the_haze_on():
     """
-    XIII compiles the grade as it was, one pass and nothing kept between
-    frames, so it draws what it did. LR's blurs its frame small first, for the
-    local contrast and the glow, and XIII-2's measures its frame first
+    every game blurs its frame small first, for the local contrast and the
+    glow. XIII keeps nothing between frames, LR reads its frame off that copy,
+    and XIII-2's measures its frame before any of it
     """
     grade = SHADERS / "FabulaLous.fx"
     xiii = ini((BUNDLE / PRESETS["ff13"]).read_text(encoding="utf-8"))
@@ -573,17 +592,18 @@ def test_only_xiii2s_preset_turns_the_haze_on():
     # blurred small, read off that copy and settled, then the glow, then the grade
     assert re.findall(r"\bpass\b\s*(\w*)", lifted) == [
         "Quarter", "Across", "Down", "Cell", "Read", "Settle", "Kept",
-        "Bright", "GlowAcross", "GlowDown", ""]
+        "Bright", "GlowAcross", "GlowDown", "Wide", "WideAcross", "WideDown", ""]
     assert re.findall(r"RenderTarget\s*=\s*(\w+)", lifted) == [
         "FabulaQuarterTex", "FabulaSoftTex", "FabulaQuarterTex",
         "FabulaCellTex", "FabulaReadTex", "FabulaSettledTex", "FabulaKeptTex",
-        "FabulaGlowTex", "FabulaGlowSoftTex", "FabulaGlowTex"]
+        "FabulaGlowTex", "FabulaGlowSoftTex", "FabulaGlowTex",
+        "FabulaWideTex", "FabulaWideSoftTex", "FabulaWideTex"]
     # what keeps it cheap at 4K: nothing it draws into is bigger than a quarter
     # of the frame across, and what it reads the frame into is a fixed 32x18 or
     # one pixel, so its passes together touch less than one full frame
     sizes = re.findall(r"texture \w+ \{ Width = BUFFER_WIDTH / (\d+); Height = BUFFER_HEIGHT / (\d+);", lifted)
     fixed = re.findall(r"texture \w+ \{ Width = (\d+); Height = (\d+);", lifted)
-    assert len(sizes) == 4 and len(fixed) == 4
+    assert len(sizes) == 6 and len(fixed) == 4
     assert len(sizes) + len(fixed) == len(re.findall(r"\btexture\b", lifted))
     assert all(int(w) >= 4 and w == h for w, h in sizes)
     assert all(int(w) * int(h) <= 32 * 18 for w, h in fixed)
@@ -592,22 +612,43 @@ def test_only_xiii2s_preset_turns_the_haze_on():
         assert re.search(rf"texture {name} \{{[^}}]*Format = RGBA32F;", lifted), name
     assert re.search(r'source\s*=\s*"frametime"', lifted), "settles by time, not by frames"
     assert {"Whites", "Blacks", "Clarity", "Glow", "Haze"} <= set(uniforms(grade, {"FABULA_LIFT": "1"}))
-    assert not {"Whites", "Blacks", "Clarity", "Glow"} & set(uniforms(grade, {}))
+    assert {"Clarity", "Glow"} <= set(uniforms(grade, {}))
+    assert not {"Whites", "Blacks", "Hud", "Haze"} & set(uniforms(grade, {}))
+    # LR's light already comes off its own lift, so it never takes the AgX path
+    assert {"Filmic", "Exposure"} <= set(uniforms(grade, {}))
+    assert not {"Filmic", "Exposure"} & set(uniforms(grade, {"FABULA_LIFT": "1"}))
+    assert "FabulaAgxTex" not in code(grade, {"FABULA_LIFT": "1"})
 
     plain = code(grade, {})
-    assert len(re.findall(r"\bpass\b", plain)) == 1 and "texture" not in plain
-    assert "Haze" not in uniforms(grade, {})
+    assert re.findall(r"\bpass\b\s*(\w*)", plain) == [
+        "Quarter", "Across", "Down", "Agx", "Bright", "GlowAcross", "GlowDown",
+        "Wide", "WideAcross", "WideDown", ""]
+    # the same six small textures LR blurs into, AgX's table, and nothing kept
+    # between frames
+    assert re.findall(r"texture (\w+)", plain) == [
+        "FabulaQuarterTex", "FabulaSoftTex", "FabulaGlowTex", "FabulaGlowSoftTex",
+        "FabulaWideTex", "FabulaWideSoftTex", "FabulaAgxTex"]
+    assert "frametime" not in plain
     hazy = code(grade, {"FABULA_HAZE": "1"})
     # measured before the grade reads it, which is the last pass, and kept for
     # the next frame's settling
     passes = re.findall(r"\bpass\b\s*(\w*)", hazy)
-    assert passes == ["Dark", "Grid", "Rows", "Cols", "Now", "Level", "Keep", ""]
+    assert passes == ["Dark", "Grid", "Rows", "Cols", "Now", "Level", "Keep",
+                      "Quarter", "Across", "Down", "Agx", "Bright", "GlowAcross", "GlowDown",
+                      "Wide", "WideAcross", "WideDown", ""]
     targets = re.findall(r"RenderTarget\s*=\s*(\w+)", hazy)
     assert targets == ["FabulaDarkTex", "FabulaGridTex", "FabulaRowsTex", "FabulaColsTex",
-                       "FabulaNowTex", "FabulaLevelTex", "FabulaLastTex"]
+                       "FabulaNowTex", "FabulaLevelTex", "FabulaLastTex",
+                       "FabulaQuarterTex", "FabulaSoftTex", "FabulaQuarterTex", "FabulaAgxTex",
+                       "FabulaGlowTex", "FabulaGlowSoftTex", "FabulaGlowTex",
+                       "FabulaWideTex", "FabulaWideSoftTex", "FabulaWideTex"]
     shaders = re.findall(r"PixelShader\s*=\s*(\w+)", hazy)
     assert shaders == ["FabulaDarkPass", "FabulaGridPass", "FabulaRowsPass", "FabulaColsPass",
-                       "FabulaNowPass", "FabulaLevelPass", "FabulaKeepPass", "FabulaLousPass"]
+                       "FabulaNowPass", "FabulaLevelPass", "FabulaKeepPass",
+                       "FabulaQuarterPass", "FabulaAcrossPass", "FabulaDownPass",
+                       "FabulaAgxPass", "FabulaBrightPass", "FabulaGlowAcrossPass", "FabulaGlowDownPass",
+                       "FabulaWidePass", "FabulaWideAcrossPass", "FabulaWideDownPass",
+                       "FabulaLousPass"]
     assert re.search(r'source\s*=\s*"frametime"', hazy), "settles by time, not by frames"
     # the settling creeps in steps finer than half precision has, so the level is float
     for name in ("FabulaNowTex", "FabulaLevelTex", "FabulaLastTex"):
@@ -706,11 +747,17 @@ def test_the_haze_measures_and_settles_the_way_its_readme_says():
     assert re.search(r"float now = tex2Dlod\(FabulaNow,", body("FabulaLousPass"))
 
 
-def test_the_vibrance_slider_stops_where_every_channel_stays_inside():
-    """the fade over the last quarter to black or white only holds them in up to 0.25"""
+def test_the_vibrance_slider_never_pushes_a_channel_outside():
+    """
+    the fade over the last quarter to black or white only holds them in up to
+    0.25, so past that the push stops at the room the pixel has
+    """
     grade = SHADERS / "FabulaLous.fx"
-    assert bound(uniforms(grade)["Vibrance"][1], "ui_max") <= 0.25
-    assert re.search(r"saturate\(4\.0 \* min\(bottom", code(grade)), "the quarter the fade runs over"
+    assert bound(uniforms(grade)["Vibrance"][1], "ui_max") <= 1.0
+    source = code(grade)
+    assert re.search(r"saturate\(4\.0 \* min\(bottom", source), "the quarter the fade runs over"
+    assert "min((1.0 - graded) / max(top - graded, 1e-5), graded / max(graded - bottom, 1e-5))" in source
+    assert "min(1.0 + push * edge, max(room, 1.0))" in source
 
 
 def test_reshade_ini_reads_everything_from_its_own_folder():
@@ -1560,3 +1607,50 @@ def test_a_preset_by_that_name_in_somebody_elses_reshade_stays_put(world):
 
     assert sorted(p.name for p in home.iterdir()) == ["Crystarium.ini", "ReShade.ini", "d3d9.dll"]
     assert (home / "ReShade.ini").read_bytes() == b"[GENERAL]\r\nPresetPath=.\\Crystarium.ini\r\n"
+
+
+def test_agx_reads_back_what_it_shows():
+    """
+    the filmic path runs the game's frame backwards through AgX, adds light,
+    and shows it again, so with nothing added it has to land where it started.
+    Its table is 256 steps of the curve read backwards, which this rebuilds
+    from the shader's own constants
+    """
+    source = code(SHADERS / "FabulaLous.fx", {})
+    low, high, floor, top = (float(re.search(rf"static const float {n} = (-?[\d.]+);", source).group(1))
+                             for n in ("AgxLow", "AgxHigh", "AgxFloor", "AgxTop"))
+    rows = lambda name: [[float(v) for v in re.findall(r"-?[\d.]+", row)] for row in re.findall(
+        r"dot\(c, float3\(([^)]*)\)\)", re.search(rf"float3 {name}\(float3 c\).*?\n}}", source, re.S).group(0))]
+    into, out = rows("AgxIn"), rows("AgxOut")
+    apply = lambda m, v: [sum(a * b for a, b in zip(row, v)) for row in m]
+    for i in range(3):
+        assert all(abs(apply(into, [out[r][i] for r in range(3)])[k] - (i == k)) < 1e-6 for k in range(3)), \
+            "AgxOut undoes AgxIn"
+
+    def curve(x):
+        x2 = x * x
+        x4 = x2 * x2
+        return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232
+
+    assert abs(curve(0.0) - floor) < 1e-5 and abs(curve(1.0) - top) < 1e-5
+    table = []
+    for k in range(256):
+        target, a, b = floor + (top - floor) * k / 255, 0.0, 1.0
+        for _ in range(24):
+            mid = (a + b) / 2
+            a, b = (mid, b) if curve(mid) < target else (a, mid)
+        table.append((a + b) / 2)
+
+    def back(s):
+        u = min(max((s - floor) / (top - floor), 0.0), 1.0) * 255
+        k = min(int(u), 254)
+        return table[k] + (table[k + 1] - table[k]) * (u - k)
+
+    worst = 0.0
+    steps = [i / 8 for i in range(9)]
+    for shown in ([r, g, b] for r in steps for g in steps for b in steps):
+        light = apply(out, [2.0 ** (back(s) * (high - low) + low) for s in apply(into, shown)])
+        again = apply(out, [curve((min(max(math.log2(max(a, 1e-10)), low), high) - low) / (high - low))
+                            for a in apply(into, light)])
+        worst = max(worst, max(abs(x - min(max(y, floor), top)) for x, y in zip(again, shown)))
+    assert worst * 255 < 1.0

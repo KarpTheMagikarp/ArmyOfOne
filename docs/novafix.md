@@ -120,29 +120,40 @@ ReShade 6.8.0 plus our preset, bundled, on all three games, optional.
 
 ### The grade (`FabulaLous.fx`)
 
-One pass after SMAA (High: 16 edge steps, 8 diagonal) and LumaSharpen.
+After SMAA (High: 16 edge steps, 8 diagonal) and LumaSharpen.
 
 - **Base.** Curves' smoothstep S-curve at 0.15 for the shadows; above mid-grey
   a bump (`luma^6 * (1 - luma)`, peak at 6/7) brings the bright end down by
   `Highlights` instead of up, up to 9.5 levels of 255 with the shipped values.
   White and black stay put and the curve is monotonic for every slider value.
   Vibrance (SweetFX's rule) fades out over the brightest third and over the
-  last quarter toward black or white, so no channel is pushed past either.
-- **XIII.** Contrast 0.15, Highlights 0.05, Vibrance 0.12. Places like
-  Orphan's Cradle are already near white in the game.
+  last quarter toward black or white, and is capped at the room each pixel
+  has, so no channel is pushed past either at any slider value.
+- **Every game.** Clarity (local contrast off a blurred quarter size copy,
+  damped on hard edges so the HUD doesn't halo) and Glow (the brightest light
+  blurred at an eighth and screened on).
+- **Filmic** (XIII and XIII-2). The game's frame is already tone mapped and
+  clipped, so it's run backwards through AgX (a 256 texel inverse of its curve,
+  rebuilt each frame by bisection) to get light back, Exposure and the glow are
+  added as light, and it's shown through AgX again. With nothing added the
+  round trip is within half a level.
+- **XIII.** Contrast 0.30, Highlights 0.05, Vibrance 0.21, Clarity 0.30, Glow
+  0.16, Bloom width 0.5 (a sixteenth size blur blended into the glow), Warmth
+  0.055 (gold light, blue shade), Filmic on at Exposure 0.3. Places like Orphan's Cradle are already near
+  white in the game.
 - **XIII-2** (`FABULA_HAZE`). XIII-2 lays a grey veil over sunlit areas. The
   frame's darkest level is measured (darkest channel per 20px patch on a 32x18
   grid, letterbox bars excluded) and settled over time (150ms down, 400ms up).
   Above 8% of white, up to 45% of it comes off, at most a quarter of the range,
   as one lift per pixel off its darkest channel so hues hold. On a big drop
   (a cut to a dark room) the veil follows the frame's own level instead of
-  crushing it. Contrast 0.12, Highlights 0.02, Vibrance 0.24.
+  crushing it. Contrast 0.30, Highlights 0.02, Vibrance 0.21, Clarity 0.25,
+  Glow 0.16, Bloom width 0.5, Warmth 0.055, Filmic on at Exposure 0.3.
 - **LR** (`FABULA_LIFT`). LR has a day/night clock, so it reads a quarter-size
   frame every frame (brightest cell, mean, veil) on the same 32x18 grid,
   settled over time. The top is stretched only by the room under white, up to
-  0.05, with a tanh shoulder from 0.85. Haze 0.15, Clarity 0.25 (local
-  contrast, damped on hard edges so the HUD doesn't halo), Glow 0.06 (dark
-  frames only), Blacks 0, Contrast 0.14, Highlights 0.02, Vibrance 0.10.
+  0.05, with a tanh shoulder from 0.85. Haze 0.15, Clarity 0.25, Glow 0.06
+  (dark frames only), Bloom width 0, Warmth 0, Blacks 0, Contrast 0.14, Highlights 0.02, Vibrance 0.10.
   Sky-lit white surfaces keep the game's tint. Behind the field HUD (gauge
   bottom left, map and clock top right) the grade fades back to the game's
   picture (`Hud` 1.0), at 16:9 only. Everything reads a quarter and an eighth
