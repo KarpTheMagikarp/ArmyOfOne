@@ -52,17 +52,17 @@ FabulaLous.fx are this patcher's own.
                      4K), sharpening a notch under
                      LumaSharpen's default and clamped as tight, then contrast
                      at 0.30 on luma, Highlights at 0.05 (the bright end down
-                     by up to 9.5 levels of 255), vibrance at 0.55, Clarity
-                     0.70, Glow 0.16 at Bloom width 0.5 and Warmth 0.055.
-                     Nothing reads depth. XIII's.
+                     by up to 9.5 levels of 255), vibrance at 0.21, Clarity
+                     0.70, Glow 0.16 at Bloom width 0.5, Warmth 0.055, and
+                     Filmic on at Exposure 0.3. Nothing reads depth. XIII's.
 
     Fabula-Lous Shader XIII-2.ini
                      XIII-2's, put in under the same name as the other, so
                      ReShade.ini and the drawer don't tell them apart. The same
                      SMAA and LumaSharpen, then FabulaLous with FABULA_HAZE=1
                      under its own section: Haze 0.45, contrast 0.30,
-                     Highlights 0.02, vibrance 0.55, Clarity 0.70, Glow 0.16,
-                     Bloom width 0.5, Warmth 0.055.
+                     Highlights 0.02, vibrance 0.21, Clarity 0.70, Glow 0.16,
+                     Bloom width 0.5, Warmth 0.055, Filmic on at Exposure 0.3.
                      The small pull keeps the
                      S-curve from clipping more of the bright end than the game
                      does: with none, the sunset went from 17% of the frame
@@ -101,6 +101,20 @@ leans the light gold and the shade blue along a tint with no luma in it, so
 nothing gets brighter or darker. Glow past about 0.3 fills a sky's gradient in
 and flattens it, so both sit at 0.16. LR keeps Bloom width and Warmth
 at 0, so it draws what it did.
+
+Filmic is the last step for XIII and XIII-2. By the time ReShade sees a frame
+the game has tone mapped it and clipped it to white, so there's no light left
+over to roll off. So the frame is run backwards through AgX (Troy Sobotka's,
+in the minimal fit most shaders run): out of its working space, its contrast
+curve undone off a 256 texel table rebuilt every frame by halving, since the
+curve only rises, then the log undone. That's the frame as light again, from
+12.5 stops under mid grey to 6.5 over, and run forwards it comes back within
+half a level of where it went in. Exposure scales that light and the glow is
+added to it as light, taken off a copy held to 4 so a clipped sky can't decide
+how much it is; then forwards through AgX to the screen. What it gives: a
+brighter frame whose top rolls off toward white instead of clipping, and bloom
+that builds up where it lands instead of screening the frame toward grey. LR
+doesn't take it, since its top is already stretched off each frame's room.
 
 XIII-2 lays a grey veil over its sunlit places, the desert at dusk, New Bodhum,
 Academia's streets, and its dark rooms have none, so no fixed curve suits both.

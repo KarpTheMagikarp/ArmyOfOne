@@ -560,8 +560,12 @@ def test_the_grades_own_defaults_are_the_presets():
     def defaults(defines):
         source = code(SHADERS / "FabulaLous.fx", defines)
         named = dict(re.findall(r"#define\s+(FABULA_\w+)\s+(-?[\d.]+)", source))
-        return {m.group(1): float(named.get(m.group(2), m.group(2))) for m in re.finditer(
+        found = {m.group(1): float(named.get(m.group(2), m.group(2))) for m in re.finditer(
             r"uniform\s+float\s+(\w+)\s*<.*?>\s*=\s*([\w.-]+)\s*;", source, flags=re.S)}
+        # ReShade saves a bool as 1 or 0
+        found.update({m.group(1): float(m.group(2) == "true") for m in re.finditer(
+            r"uniform\s+bool\s+(\w+)\s*<.*?>\s*=\s*(true|false)\s*;", source, flags=re.S)})
+        return found
 
     for game in PRESETS:
         values = ini((BUNDLE / PRESETS[game]).read_text(encoding="utf-8"))["FabulaLous.fx"]
@@ -609,34 +613,39 @@ def test_only_xiii2s_preset_turns_the_haze_on():
     assert {"Whites", "Blacks", "Clarity", "Glow", "Haze"} <= set(uniforms(grade, {"FABULA_LIFT": "1"}))
     assert {"Clarity", "Glow"} <= set(uniforms(grade, {}))
     assert not {"Whites", "Blacks", "Hud", "Haze"} & set(uniforms(grade, {}))
+    # LR's light already comes off its own lift, so it never takes the AgX path
+    assert {"Filmic", "Exposure"} <= set(uniforms(grade, {}))
+    assert not {"Filmic", "Exposure"} & set(uniforms(grade, {"FABULA_LIFT": "1"}))
+    assert "FabulaAgxTex" not in code(grade, {"FABULA_LIFT": "1"})
 
     plain = code(grade, {})
     assert re.findall(r"\bpass\b\s*(\w*)", plain) == [
-        "Quarter", "Across", "Down", "Bright", "GlowAcross", "GlowDown",
+        "Quarter", "Across", "Down", "Agx", "Bright", "GlowAcross", "GlowDown",
         "Wide", "WideAcross", "WideDown", ""]
-    # the same six small textures LR blurs into, and nothing kept between frames
+    # the same six small textures LR blurs into, AgX's table, and nothing kept
+    # between frames
     assert re.findall(r"texture (\w+)", plain) == [
         "FabulaQuarterTex", "FabulaSoftTex", "FabulaGlowTex", "FabulaGlowSoftTex",
-        "FabulaWideTex", "FabulaWideSoftTex"]
+        "FabulaWideTex", "FabulaWideSoftTex", "FabulaAgxTex"]
     assert "frametime" not in plain
     hazy = code(grade, {"FABULA_HAZE": "1"})
     # measured before the grade reads it, which is the last pass, and kept for
     # the next frame's settling
     passes = re.findall(r"\bpass\b\s*(\w*)", hazy)
     assert passes == ["Dark", "Grid", "Rows", "Cols", "Now", "Level", "Keep",
-                      "Quarter", "Across", "Down", "Bright", "GlowAcross", "GlowDown",
+                      "Quarter", "Across", "Down", "Agx", "Bright", "GlowAcross", "GlowDown",
                       "Wide", "WideAcross", "WideDown", ""]
     targets = re.findall(r"RenderTarget\s*=\s*(\w+)", hazy)
     assert targets == ["FabulaDarkTex", "FabulaGridTex", "FabulaRowsTex", "FabulaColsTex",
                        "FabulaNowTex", "FabulaLevelTex", "FabulaLastTex",
-                       "FabulaQuarterTex", "FabulaSoftTex", "FabulaQuarterTex",
+                       "FabulaQuarterTex", "FabulaSoftTex", "FabulaQuarterTex", "FabulaAgxTex",
                        "FabulaGlowTex", "FabulaGlowSoftTex", "FabulaGlowTex",
                        "FabulaWideTex", "FabulaWideSoftTex", "FabulaWideTex"]
     shaders = re.findall(r"PixelShader\s*=\s*(\w+)", hazy)
     assert shaders == ["FabulaDarkPass", "FabulaGridPass", "FabulaRowsPass", "FabulaColsPass",
                        "FabulaNowPass", "FabulaLevelPass", "FabulaKeepPass",
                        "FabulaQuarterPass", "FabulaAcrossPass", "FabulaDownPass",
-                       "FabulaBrightPass", "FabulaGlowAcrossPass", "FabulaGlowDownPass",
+                       "FabulaAgxPass", "FabulaBrightPass", "FabulaGlowAcrossPass", "FabulaGlowDownPass",
                        "FabulaWidePass", "FabulaWideAcrossPass", "FabulaWideDownPass",
                        "FabulaLousPass"]
     assert re.search(r'source\s*=\s*"frametime"', hazy), "settles by time, not by frames"
@@ -1597,3 +1606,45 @@ def test_a_preset_by_that_name_in_somebody_elses_reshade_stays_put(world):
 
     assert sorted(p.name for p in home.iterdir()) == ["Crystarium.ini", "ReShade.ini", "d3d9.dll"]
     assert (home / "ReShade.ini").read_bytes() == b"[GENERAL]\r\nPresetPath=.\\Crystarium.ini\r\n"
+
+
+def test_agx_reads_back_what_it_shows():
+    """
+    the filmic path runs the game's frame backwards through AgX, adds light,
+    and shows it again, so with nothing added it has to land where it started.
+    Its table is 256 steps of the curve read backwards, which this rebuilds
+    from the shader's own constants
+    """
+    import numpy as np
+    source = code(SHADERS / "FabulaLous.fx", {})
+    low, high = (float(re.search(rf"static const float {n} = (-?[\d.]+);", source).group(1))
+                 for n in ("AgxLow", "AgxHigh"))
+    floor, top = (float(re.search(rf"static const float {n} = (-?[\d.]+);", source).group(1))
+                  for n in ("AgxFloor", "AgxTop"))
+    rows = lambda name: np.array([[float(v) for v in re.findall(r"-?[\d.]+", row)] for row in re.findall(
+        r"dot\(c, float3\(([^)]*)\)\)", re.search(rf"float3 {name}\(float3 c\).*?\n}}", source, re.S).group(0))])
+    into, out = rows("AgxIn"), rows("AgxOut")
+    assert np.allclose(into @ out, np.eye(3), atol=1e-6), "AgxOut undoes AgxIn"
+
+    def curve(x):
+        x2 = x * x; x4 = x2 * x2
+        return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232
+
+    assert abs(curve(0.0) - floor) < 1e-5 and abs(curve(1.0) - top) < 1e-5
+    table = []
+    for k in range(256):
+        target, a, b = floor + (top - floor) * k / 255, 0.0, 1.0
+        for _ in range(24):
+            mid = (a + b) / 2
+            a, b = (mid, b) if curve(mid) < target else (a, mid)
+        table.append((a + b) / 2)
+    table = np.array(table)
+
+    g = np.linspace(0.0, 1.0, 17)
+    shown = np.stack(np.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
+    s = np.clip((shown @ into.T - floor) / (top - floor), 0.0, 1.0) * 255
+    k = np.minimum(s.astype(int), 254)
+    l = table[k] + (table[k + 1] - table[k]) * (s - k)
+    light = (2.0 ** (l * (high - low) + low)) @ out.T
+    back = curve((np.clip(np.log2(np.maximum(light @ into.T, 1e-10)), low, high) - low) / (high - low)) @ out.T
+    assert np.abs(back - np.clip(shown, floor, top)).max() * 255 < 1.0

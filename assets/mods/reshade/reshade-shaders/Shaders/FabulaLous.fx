@@ -37,7 +37,7 @@
 #if FABULA_HAZE
 	#define FABULA_CONTRAST 0.30
 	#define FABULA_HIGHLIGHTS 0.02
-	#define FABULA_VIBRANCE 0.55
+	#define FABULA_VIBRANCE 0.21
 	#define FABULA_CLARITY 0.70
 	#define FABULA_GLOW 0.16
 	#define FABULA_BLOOM 0.50
@@ -54,7 +54,7 @@
 	#else
 		#define FABULA_CONTRAST 0.30
 		#define FABULA_HIGHLIGHTS 0.05
-		#define FABULA_VIBRANCE 0.55
+		#define FABULA_VIBRANCE 0.21
 		#define FABULA_CLARITY 0.70
 		#define FABULA_GLOW 0.16
 		#define FABULA_BLOOM 0.50
@@ -144,6 +144,21 @@ sampler FabulaCell { Texture = FabulaCellTex; MinFilter = POINT; MagFilter = POI
 sampler FabulaRead { Texture = FabulaReadTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler FabulaSettled { Texture = FabulaSettledTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler FabulaKept { Texture = FabulaKeptTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+#else
+uniform bool Filmic <
+	ui_label = "Filmic (AgX)";
+	ui_tooltip = "The game hands over a frame it already tone mapped and clipped. This runs it back through AgX to light, adds Exposure and the glow there as light, and shows it through AgX again, so bright things roll off toward white instead of clipping. With nothing added the frame comes back as it went in.";
+> = true;
+
+uniform float Exposure < __UNIFORM_SLIDER_FLOAT1
+	ui_min = -0.5; ui_max = 1.0;
+	ui_tooltip = "In stops, with Filmic on. Brighter, and AgX rolls the top off instead of clipping it.";
+> = 0.3;
+
+// AgX's curve read backwards, display to its log, one texel a step. Float, since
+// the far end of it is steep and half precision would band the sky
+texture FabulaAgxTex { Width = 256; Height = 1; Format = R32F; };
+sampler FabulaAgx { Texture = FabulaAgxTex; AddressU = CLAMP; };
 #endif
 
 #if FABULA_HAZE
@@ -353,6 +368,78 @@ float4 FabulaDownPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	return Blur(FabulaSoft, texcoord, float2(0.0, 4.0 * BUFFER_RCP_HEIGHT), 3.0);
 }
 
+#if FABULA_LIFT
+#else
+// AgX, Troy Sobotka's, in the minimal fit most shaders run: into its working
+// space, a log from 12.5 stops under mid grey to 6.5 over, its contrast curve,
+// and back out
+static const float AgxLow = -12.47393;
+static const float AgxHigh = 4.026069;
+
+float3 AgxIn(float3 c)
+{
+	return float3(dot(c, float3(0.842479062253094, 0.0784335999999992, 0.0792237451477643)),
+	              dot(c, float3(0.0423282422610123, 0.878468636469772, 0.0791661274605434)),
+	              dot(c, float3(0.0423756549057051, 0.0784336, 0.879142973793104)));
+}
+
+float3 AgxOut(float3 c)
+{
+	return float3(dot(c, float3(1.19687900512, -0.09802088114, -0.09902974408)),
+	              dot(c, float3(-0.052896851757, 1.151903129904, -0.098961176845)),
+	              dot(c, float3(-0.052971635514, -0.098043450117, 1.151073672641)));
+}
+
+float3 AgxCurve(float3 x)
+{
+	float3 x2 = x * x;
+	float3 x4 = x2 * x2;
+	return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+}
+
+// the curve at 0 and 1, which bound what it can give back
+static const float AgxFloor = -0.00232;
+static const float AgxTop = 0.99858;
+
+float3 AgxShow(float3 light)
+{
+	float3 l = (clamp(log2(max(AgxIn(light), 1e-10)), AgxLow, AgxHigh) - AgxLow) / (AgxHigh - AgxLow);
+	return AgxOut(AgxCurve(l));
+}
+
+float AgxBack(float s)
+{
+	float u = saturate((s - AgxFloor) / (AgxTop - AgxFloor));
+	return tex2Dlod(FabulaAgx, float4((u * 255.0 + 0.5) / 256.0, 0.5, 0.0, 0.0)).r;
+}
+
+// what a display value was as light, the inverse of AgxShow to within half a level
+float3 AgxLight(float3 shown)
+{
+	float3 s = AgxIn(shown);
+	float3 l = float3(AgxBack(s.r), AgxBack(s.g), AgxBack(s.b));
+	return AgxOut(exp2(l * (AgxHigh - AgxLow) + AgxLow));
+}
+
+float FabulaAgxPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
+{
+	// the curve only rises, so halving toward where it meets this texel's
+	// value finds its inverse there. Every frame, which costs 256 pixels
+	float target = AgxFloor + (AgxTop - AgxFloor) * (texcoord.x * 256.0 - 0.5) / 255.0;
+	float low = 0.0;
+	float high = 1.0;
+	[unroll] for (int k = 0; k < 24; k++)
+	{
+		float mid = 0.5 * (low + high);
+		if (AgxCurve(mid.xxx).x < target)
+			low = mid;
+		else
+			high = mid;
+	}
+	return 0.5 * (low + high);
+}
+#endif
+
 float4 FabulaBrightPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
 {
 	// LR's brightest sits around three quarters, so its glow starts at half. XIII
@@ -361,6 +448,13 @@ float4 FabulaBrightPass(float4 position : SV_Position, float2 texcoord : TexCoor
 #if FABULA_LIFT
 	return float4(c.rgb * smoothstep(0.5, 0.85, c.a), 1.0);
 #else
+	if (Filmic)
+	{
+		// as light, held to 4 since a clipped sky could have been anything over
+		// white, from where it's a little past mid grey to where it's lit
+		float3 light = min(AgxLight(saturate(c.rgb)), 4.0);
+		return float4(light * smoothstep(0.6, 2.4, dot(light, float3(0.2126, 0.7152, 0.0722))), 1.0);
+	}
 	return float4(c.rgb * smoothstep(0.45, 0.85, c.a), 1.0);
 #endif
 }
@@ -607,20 +701,29 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 #else
 	// XIII and XIII-2 have no clock, so their light glows by day too. That bloom
 	// off sunlit stone and crystal is most of what makes the look read
-	float3 glow = saturate(light);
-	color = 1.0 - (1.0 - saturate(color)) * (1.0 - Glow * glow);
+	if (Filmic)
+	{
+		// added as light, so it builds up where it lands the way light does
+		// and AgX rolls it off, rather than screening the frame toward grey
+		color = AgxShow(AgxLight(saturate(color)) * exp2(Exposure) + Glow * 1.5 * light);
+	}
+	else
+	{
+		float3 glow = saturate(light);
+		color = 1.0 - (1.0 - saturate(color)) * (1.0 - Glow * glow);
+	}
 #endif
 
 	return saturate(color);
 }
 
 #if FABULA_HAZE
-technique FabulaLous < ui_label = "Fabula-Lous XIII-2"; ui_tooltip = "The preset's grade for XIII-2: the veil off hazy places, contrast, vibrance, local contrast, a soft glow, warm light."; >
+technique FabulaLous < ui_label = "Fabula-Lous XIII-2"; ui_tooltip = "The preset's grade for XIII-2: the veil off hazy places, contrast, vibrance, local contrast, a soft glow, warm light, AgX."; >
 #else
 	#if FABULA_LIFT
 technique FabulaLous < ui_label = "Fabula-Lous LR"; ui_tooltip = "The preset's grade for Lightning Returns, read off each frame: the top stretched as far as it has room, a lit frame's haze off, the shadows down, local contrast, a glow at night, contrast, vibrance."; >
 	#else
-technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grade: contrast, a calmer bright end, vibrance, local contrast, a soft glow, warm light."; >
+technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grade: contrast, a calmer bright end, vibrance, local contrast, a soft glow, warm light, AgX."; >
 	#endif
 #endif
 {
@@ -710,6 +813,13 @@ technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grad
 		VertexShader = PostProcessVS;
 		PixelShader = FabulaKeptPass;
 		RenderTarget = FabulaKeptTex;
+	}
+#else
+	pass Agx
+	{
+		VertexShader = PostProcessVS;
+		PixelShader = FabulaAgxPass;
+		RenderTarget = FabulaAgxTex;
 	}
 #endif
 	pass Bright
