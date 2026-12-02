@@ -53,7 +53,7 @@ FabulaLous.fx are this patcher's own.
                      LumaSharpen's default and clamped as tight, then contrast
                      at 0.30 on luma, Highlights at 0.05 (the bright end down
                      by up to 9.5 levels of 255), vibrance at 0.55, Clarity
-                     0.70, Glow 0.26 at Bloom width 0.5 and Warmth 0.055.
+                     0.70, Glow 0.16 at Bloom width 0.5 and Warmth 0.055.
                      Nothing reads depth. XIII's.
 
     Fabula-Lous Shader XIII-2.ini
@@ -61,7 +61,7 @@ FabulaLous.fx are this patcher's own.
                      ReShade.ini and the drawer don't tell them apart. The same
                      SMAA and LumaSharpen, then FabulaLous with FABULA_HAZE=1
                      under its own section: Haze 0.45, contrast 0.30,
-                     Highlights 0.02, vibrance 0.55, Clarity 0.70, Glow 0.26,
+                     Highlights 0.02, vibrance 0.55, Clarity 0.70, Glow 0.16,
                      Bloom width 0.5, Warmth 0.055.
                      The small pull keeps the
                      S-curve from clipping more of the bright end than the game
@@ -99,7 +99,7 @@ glow runs by day too, and Bloom width blends in a copy blurred again at a
 sixteenth, so light spreads into a soft haze rather than a tight halo. Warmth
 leans the light gold and the shade blue along a tint with no luma in it, so
 nothing gets brighter or darker. Glow past about 0.3 fills a sky's gradient in
-and flattens it, which is why both sit at 0.26. LR keeps Bloom width and Warmth
+and flattens it, so both sit at 0.16. LR keeps Bloom width and Warmth
 at 0, so it draws what it did.
 
 XIII-2 lays a grey veil over its sunlit places, the desert at dusk, New Bodhum,

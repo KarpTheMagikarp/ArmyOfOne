@@ -39,7 +39,7 @@
 	#define FABULA_HIGHLIGHTS 0.02
 	#define FABULA_VIBRANCE 0.55
 	#define FABULA_CLARITY 0.70
-	#define FABULA_GLOW 0.26
+	#define FABULA_GLOW 0.16
 	#define FABULA_BLOOM 0.50
 	#define FABULA_WARMTH 0.055
 #else
@@ -56,7 +56,7 @@
 		#define FABULA_HIGHLIGHTS 0.05
 		#define FABULA_VIBRANCE 0.55
 		#define FABULA_CLARITY 0.70
-		#define FABULA_GLOW 0.26
+		#define FABULA_GLOW 0.16
 		#define FABULA_BLOOM 0.50
 		#define FABULA_WARMTH 0.055
 	#endif

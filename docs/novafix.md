@@ -133,7 +133,7 @@ After SMAA (High: 16 edge steps, 8 diagonal) and LumaSharpen.
   damped on hard edges so the HUD doesn't halo) and Glow (the brightest light
   blurred at an eighth and screened on).
 - **XIII.** Contrast 0.30, Highlights 0.05, Vibrance 0.55, Clarity 0.70, Glow
-  0.26, Bloom width 0.5 (a sixteenth size blur blended into the glow), Warmth
+  0.16, Bloom width 0.5 (a sixteenth size blur blended into the glow), Warmth
   0.055 (gold light, blue shade). Places like Orphan's Cradle are already near
   white in the game.
 - **XIII-2** (`FABULA_HAZE`). XIII-2 lays a grey veil over sunlit areas. The
@@ -143,7 +143,7 @@ After SMAA (High: 16 edge steps, 8 diagonal) and LumaSharpen.
   as one lift per pixel off its darkest channel so hues hold. On a big drop
   (a cut to a dark room) the veil follows the frame's own level instead of
   crushing it. Contrast 0.30, Highlights 0.02, Vibrance 0.55, Clarity 0.70,
-  Glow 0.26, Bloom width 0.5, Warmth 0.055.
+  Glow 0.16, Bloom width 0.5, Warmth 0.055.
 - **LR** (`FABULA_LIFT`). LR has a day/night clock, so it reads a quarter-size
   frame every frame (brightest cell, mean, veil) on the same 32x18 grid,
   settled over time. The top is stretched only by the room under white, up to
