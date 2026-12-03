@@ -25,6 +25,13 @@
 // renderer gives a frame and LR's doesn't: local contrast, so stone and cloth read as
 // having depth, and a soft glow off the light in a dark frame. All of it comes off a
 // quarter and an eighth size copy of the frame, a fraction of a millisecond at 4K.
+//
+// LR has two looks, one for lit places and one for dark ones, blended by how lit the
+// settled frame is. A street by day takes AgX's Punchy look, more exposure and a
+// vignette, which takes the engine's grey veil off; a corridor keeps the mood it was
+// drawn with and mostly gets its lamps glowing. Both are shown through AgX the way
+// XIII is, in a pass of their own after the grade, so neither pass comes near what a
+// D3D9 pixel shader can hold.
 
 #ifndef FABULA_HAZE
 	#define FABULA_HAZE 0
@@ -42,15 +49,20 @@
 	#define FABULA_GLOW 0.16
 	#define FABULA_BLOOM 0.50
 	#define FABULA_WARMTH 0.055
+	#define FABULA_EXPOSURE 0.3
+	#define FABULA_LIT
 #else
 	#if FABULA_LIFT
-		#define FABULA_CONTRAST 0.14
+		// the lit look. The dark one's are on its own sliders further down
+		#define FABULA_CONTRAST 0.15
 		#define FABULA_HIGHLIGHTS 0.02
-		#define FABULA_VIBRANCE 0.10
-		#define FABULA_CLARITY 0.25
-		#define FABULA_GLOW 0.06
-		#define FABULA_BLOOM 0.0
-		#define FABULA_WARMTH 0.0
+		#define FABULA_VIBRANCE 0.20
+		#define FABULA_CLARITY 0.50
+		#define FABULA_GLOW 0.35
+		#define FABULA_BLOOM 0.60
+		#define FABULA_WARMTH 0.03
+		#define FABULA_EXPOSURE 0.5
+		#define FABULA_LIT ui_category = "Lit places";
 	#else
 		#define FABULA_CONTRAST 0.30
 		#define FABULA_HIGHLIGHTS 0.05
@@ -59,6 +71,8 @@
 		#define FABULA_GLOW 0.16
 		#define FABULA_BLOOM 0.50
 		#define FABULA_WARMTH 0.055
+		#define FABULA_EXPOSURE 0.3
+		#define FABULA_LIT
 	#endif
 #endif
 
@@ -74,17 +88,17 @@ uniform float Highlights < __UNIFORM_SLIDER_FLOAT1
 	ui_tooltip = "How much comes off the bright end at most, around 86% brightness, on top of the S-curve. White stays white.";
 > = FABULA_HIGHLIGHTS;
 
-uniform float Vibrance < __UNIFORM_SLIDER_FLOAT1
+uniform float Vibrance < __UNIFORM_SLIDER_FLOAT1 FABULA_LIT
 	ui_min = 0.0; ui_max = 1.0;
 	ui_tooltip = "Saturates dull colours more than vivid ones, easing off toward white and black and never pushing past either.";
 > = FABULA_VIBRANCE;
 
-uniform float Clarity < __UNIFORM_SLIDER_FLOAT1
+uniform float Clarity < __UNIFORM_SLIDER_FLOAT1 FABULA_LIT
 	ui_min = 0.0; ui_max = 1.0;
 	ui_tooltip = "Local contrast: the detail against a blur of the frame around it, strongest in the mids. Hard edges are held back so nothing halos.";
 > = FABULA_CLARITY;
 
-uniform float Glow < __UNIFORM_SLIDER_FLOAT1
+uniform float Glow < __UNIFORM_SLIDER_FLOAT1 FABULA_LIT
 	ui_min = 0.0; ui_max = 1.0;
 	ui_tooltip = "A soft glow off the brightest light, screened on so it never clips anything that wasn't already white. In LR it's a night thing, gone by day, when the light is everywhere.";
 > = FABULA_GLOW;
@@ -95,7 +109,7 @@ uniform float Bloom < __UNIFORM_SLIDER_FLOAT1
 	ui_tooltip = "How far the glow spreads: a tight halo at 0, a wide soft haze around the light at 1.";
 > = FABULA_BLOOM;
 
-uniform float Warmth < __UNIFORM_SLIDER_FLOAT1
+uniform float Warmth < __UNIFORM_SLIDER_FLOAT1 FABULA_LIT
 	ui_min = 0.0; ui_max = 0.2;
 	ui_tooltip = "Gold in the light and blue in the shade, the way a low sun paints a scene. Brightness stays where it was, and black and white stay neutral.";
 > = FABULA_WARMTH;
@@ -130,7 +144,7 @@ uniform float Blacks < __UNIFORM_SLIDER_FLOAT1
 uniform float Hud < __UNIFORM_SLIDER_FLOAT1
 	ui_min = 0.0; ui_max = 1.0;
 	ui_label = "HUD backdrop";
-	ui_tooltip = "How much of the game's own picture is kept behind the field HUD, the gauge bottom left and the map top right, so it reads as clearly as the game drew it. Only at 16:9, where LR puts them.";
+	ui_tooltip = "How much of Clarity's added detail and the vignette are kept off the field HUD, the gauge bottom left and the map top right, so it reads as clearly as the game drew it. Only at 16:9, where LR puts them.";
 > = 1.0;
 
 // what the frame is, off the blurred quarter: per 32x18 cell its mean luma and
@@ -144,21 +158,88 @@ sampler FabulaCell { Texture = FabulaCellTex; MinFilter = POINT; MagFilter = POI
 sampler FabulaRead { Texture = FabulaReadTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler FabulaSettled { Texture = FabulaSettledTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler FabulaKept { Texture = FabulaKeptTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
-#else
+#endif
+
 uniform bool Filmic <
 	ui_label = "Filmic (AgX)";
 	ui_tooltip = "The game hands over a frame it already tone mapped and clipped. This runs it back through AgX to light, adds Exposure and the glow there as light, and shows it through AgX again, so bright things roll off toward white instead of clipping. With nothing added the frame comes back as it went in.";
 > = true;
 
-uniform float Exposure < __UNIFORM_SLIDER_FLOAT1
+uniform float Exposure < __UNIFORM_SLIDER_FLOAT1 FABULA_LIT
 	ui_min = -0.5; ui_max = 1.0;
 	ui_tooltip = "In stops, with Filmic on. Brighter, and AgX rolls the top off instead of clipping it.";
-> = 0.3;
+> = FABULA_EXPOSURE;
 
 // AgX's curve read backwards, display to its log, one texel a step. Float, since
 // the far end of it is steep and half precision would band the sky
 texture FabulaAgxTex { Width = 256; Height = 1; Format = R32F; };
 sampler FabulaAgx { Texture = FabulaAgxTex; AddressU = CLAMP; };
+
+#if FABULA_LIFT
+uniform float Punch < __UNIFORM_SLIDER_FLOAT1 FABULA_LIT
+	ui_min = 0.0; ui_max = 1.0;
+	ui_tooltip = "With Filmic on: AgX's Punchy look, denser mids for the depth a modern renderer gives a frame. Exposure keeps that from reading as a darker frame.";
+> = 0.7;
+
+uniform float PunchColour < __UNIFORM_SLIDER_FLOAT1 FABULA_LIT
+	ui_min = 0.0; ui_max = 1.0;
+	ui_label = "Punch colour";
+	ui_tooltip = "How much richer Punch makes the colour. Low keeps LR's own palette, Luxerion's grey and Yusnaan's gold.";
+> = 0.4;
+
+uniform float Vignette < __UNIFORM_SLIDER_FLOAT1 FABULA_LIT
+	ui_min = 0.0; ui_max = 0.6;
+	ui_tooltip = "Darker toward the corners, so the eye goes to the middle. Never over the HUD.";
+> = 0.3;
+
+// the dark look, the same sliders again. Anything not here is the lit look's too
+uniform float DarkVibrance < __UNIFORM_SLIDER_FLOAT1
+	ui_category = "Dark places"; ui_label = "Vibrance";
+	ui_min = 0.0; ui_max = 1.0;
+	ui_tooltip = "Vibrance in a dark place: a corridor, a torchlit room, a street at dusk.";
+> = 0.12;
+
+uniform float DarkClarity < __UNIFORM_SLIDER_FLOAT1
+	ui_category = "Dark places"; ui_label = "Clarity";
+	ui_min = 0.0; ui_max = 1.0;
+	ui_tooltip = "Clarity in a dark place.";
+> = 0.40;
+
+uniform float DarkGlow < __UNIFORM_SLIDER_FLOAT1
+	ui_category = "Dark places"; ui_label = "Glow";
+	ui_min = 0.0; ui_max = 1.0;
+	ui_tooltip = "Glow in a dark place, off its lamps and torches, which is most of what it has to show.";
+> = 0.25;
+
+uniform float DarkWarmth < __UNIFORM_SLIDER_FLOAT1
+	ui_category = "Dark places"; ui_label = "Warmth";
+	ui_min = 0.0; ui_max = 0.2;
+	ui_tooltip = "Warmth in a dark place. Off, since torchlight is warm already.";
+> = 0.0;
+
+uniform float DarkExposure < __UNIFORM_SLIDER_FLOAT1
+	ui_category = "Dark places"; ui_label = "Exposure";
+	ui_min = -0.5; ui_max = 1.0;
+	ui_tooltip = "Exposure in a dark place, in stops, with Filmic on.";
+> = 0.2;
+
+uniform float DarkPunch < __UNIFORM_SLIDER_FLOAT1
+	ui_category = "Dark places"; ui_label = "Punch";
+	ui_min = 0.0; ui_max = 1.0;
+	ui_tooltip = "Punch in a dark place. Kept low: denser mids there are just a darker room.";
+> = 0.3;
+
+uniform float DarkPunchColour < __UNIFORM_SLIDER_FLOAT1
+	ui_category = "Dark places"; ui_label = "Punch colour";
+	ui_min = 0.0; ui_max = 1.0;
+	ui_tooltip = "Punch colour in a dark place.";
+> = 0.3;
+
+uniform float DarkVignette < __UNIFORM_SLIDER_FLOAT1
+	ui_category = "Dark places"; ui_label = "Vignette";
+	ui_min = 0.0; ui_max = 0.6;
+	ui_tooltip = "Vignette in a dark place.";
+> = 0.15;
 #endif
 
 #if FABULA_HAZE
@@ -368,8 +449,6 @@ float4 FabulaDownPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	return Blur(FabulaSoft, texcoord, float2(0.0, 4.0 * BUFFER_RCP_HEIGHT), 3.0);
 }
 
-#if FABULA_LIFT
-#else
 // AgX, Troy Sobotka's, in the minimal fit most shaders run: into its working
 // space, a log from 12.5 stops under mid grey to 6.5 over, its contrast curve,
 // and back out
@@ -407,6 +486,19 @@ float3 AgxShow(float3 light)
 	return AgxOut(AgxCurve(l));
 }
 
+#if FABULA_LIFT
+// AgX's Punchy look pulled in two: a power on the curve's output for denser mids,
+// and its saturation on its own, so the depth can go up without the colour following
+float3 AgxPunch(float3 light, float punch, float colour)
+{
+	float3 l = (clamp(log2(max(AgxIn(light), 1e-10)), AgxLow, AgxHigh) - AgxLow) / (AgxHigh - AgxLow);
+	float3 shown = AgxCurve(l);
+	float grey = dot(shown, float3(0.2126, 0.7152, 0.0722));
+	shown = grey + (1.0 + 0.4 * colour) * (pow(max(shown, 0.0), 1.0 + 0.35 * punch) - grey);
+	return AgxOut(shown);
+}
+#endif
+
 float AgxBack(float s)
 {
 	float u = saturate((s - AgxFloor) / (AgxTop - AgxFloor));
@@ -438,16 +530,12 @@ float FabulaAgxPass(float4 position : SV_Position, float2 texcoord : TexCoord) :
 	}
 	return 0.5 * (low + high);
 }
-#endif
 
 float4 FabulaBrightPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
 {
 	// LR's brightest sits around three quarters, so its glow starts at half. XIII
 	// and XIII-2 start a touch lower, so a lit wall glows as well as the sky
 	float4 c = tex2D(FabulaQuarter, texcoord);
-#if FABULA_LIFT
-	return float4(c.rgb * smoothstep(0.5, 0.85, c.a), 1.0);
-#else
 	if (Filmic)
 	{
 		// as light, held to 4 since a clipped sky could have been anything over
@@ -455,6 +543,9 @@ float4 FabulaBrightPass(float4 position : SV_Position, float2 texcoord : TexCoor
 		float3 light = min(AgxLight(saturate(c.rgb)), 4.0);
 		return float4(light * smoothstep(0.6, 2.4, dot(light, float3(0.2126, 0.7152, 0.0722))), 1.0);
 	}
+#if FABULA_LIFT
+	return float4(c.rgb * smoothstep(0.5, 0.85, c.a), 1.0);
+#else
 	return float4(c.rgb * smoothstep(0.45, 0.85, c.a), 1.0);
 #endif
 }
@@ -572,9 +663,6 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	float3 color = tex2D(ReShade::BackBuffer, texcoord).rgb;
 	// the frame as it came in, which is what the quarter copy was made from
 	float source = dot(color, float3(0.2126, 0.7152, 0.0722));
-#if FABULA_LIFT
-	float3 game = color;
-#endif
 
 #if FABULA_HAZE
 	// only a frame whose darkest level is well off black is hazy. On a big drop, a
@@ -629,6 +717,20 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	// rather than clip, so a red lamp stays red instead of going orange
 	float peak = max(color.r, max(color.g, color.b));
 	color = peak > 1.0 ? shoulder + (color - shoulder) * saturate((1.0 - shoulder) / max(peak - shoulder, 1e-5)) : color;
+
+	// how lit the place is, settled, so walking out of a corridor eases from the
+	// dark look to the lit one over a moment instead of cutting between them
+	float look = smoothstep(0.14, 0.3, steady.b);
+	float vibrance = lerp(DarkVibrance, Vibrance, look);
+	// a busy, darker ground behind a dark gauge and outlined numbers is what made
+	// the HUD hard to read, so the added texture stays off it. The rest of the
+	// grade goes over it, since a box of the ungraded game showed once it was hidden
+	float clarity = lerp(DarkClarity, Clarity, look) * (1.0 - Hud * HudMask(texcoord));
+	float warmth = lerp(DarkWarmth, Warmth, look);
+#else
+	float vibrance = Vibrance;
+	float clarity = Clarity;
+	float warmth = Warmth;
 #endif
 
 	float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
@@ -645,7 +747,7 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	// so the haze and the white rooms don't get tinted on top of everything else
 	float top = max(color.r, max(color.g, color.b));
 	float bottom = min(color.r, min(color.g, color.b));
-	float push = Vibrance * (1.0 - (top - bottom)) * (1.0 - smoothstep(0.65, 1.0, graded));
+	float push = vibrance * (1.0 - (top - bottom)) * (1.0 - smoothstep(0.65, 1.0, graded));
 
 	// eased out over the last quarter of the way to black or white, so a dark blue
 	// doesn't flick between no push and a full one a level apart, and up to Vibrance
@@ -679,26 +781,55 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	float detail = source - tex2D(FabulaQuarter, texcoord).a;
 	detail /= 1.0 + 4.0 * abs(detail);
 	float mid = dot(color, float3(0.2126, 0.7152, 0.0722));
-	color += Clarity * detail * 4.0 * saturate(mid) * saturate(1.0 - mid);
+	color += clarity * detail * 4.0 * saturate(mid) * saturate(1.0 - mid);
 
 	// signed by brightness and gone at black and white, along a tint with no luma
 	// in it, so the light warms and the shade cools without either getting brighter
 	float shade = saturate(dot(color, float3(0.2126, 0.7152, 0.0722)));
-	color += Warmth * (2.0 * shade - 1.0) * 4.0 * shade * (1.0 - shade) * float3(1.0, -0.1963, -1.0);
+	color += warmth * (2.0 * shade - 1.0) * 4.0 * shade * (1.0 - shade) * float3(1.0, -0.1963, -1.0);
 
+#if FABULA_LIFT
+	// AgX, the glow and the vignette are FabulaShowPass's, off what this writes
+	return saturate(color);
+}
+
+float3 FabulaShowPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
+{
+	float3 color = tex2D(ReShade::BackBuffer, texcoord).rgb;
+	float4 steady = tex2Dlod(FabulaSettled, float4(0.5, 0.5, 0.0, 0.0));
+	float look = smoothstep(0.14, 0.3, steady.b);
+	// a lamp in the dark glows; a lit LR frame would only wash out
+	float glow = lerp(DarkGlow, Glow, look) * (1.0 - smoothstep(0.3, 0.55, steady.b));
+	float3 light = lerp(tex2D(FabulaGlow, texcoord).rgb, tex2D(FabulaWide, texcoord).rgb, Bloom);
+
+	if (Filmic)
+	{
+		// exposure is for the mids and the shade. What the game already drew near
+		// white keeps its level and takes no glow, so a lit sky or a skylight keeps
+		// its gradient instead of going flat white
+		float keep = smoothstep(0.55, 0.9, max(color.r, max(color.g, color.b)));
+		float exposure = lerp(exp2(lerp(DarkExposure, Exposure, look)), 1.0, keep);
+		color = AgxPunch(AgxLight(color) * exposure + glow * 1.5 * light * (1.0 - keep),
+		                 lerp(DarkPunch, Punch, look), lerp(DarkPunchColour, PunchColour, look));
+	}
+	else
+	{
+		// screened and stretched the way the grade stretched the frame's top, so it
+		// matches what it glows off
+		float stretch = clamp(0.95 / max(steady.g, 1e-3), 1.0, 1.0 / (1.0 - Whites));
+		color = 1.0 - (1.0 - color) * (1.0 - glow * saturate(light * stretch));
+	}
+
+	// by distance from the middle with the frame's shape kept, 1 at a corner
+	float2 off = (texcoord - 0.5) * float2(1.0, 1.0 / BUFFER_ASPECT_RATIO);
+	float corner = length(off) / length(float2(0.5, 0.5 / BUFFER_ASPECT_RATIO));
+	color *= 1.0 - lerp(DarkVignette, Vignette, look) * smoothstep(0.45, 1.1, corner) * (1.0 - Hud * HudMask(texcoord));
+	return saturate(color);
+}
+#else
 	// screened, so it can take a pixel toward white but never past it
 	float3 light = lerp(tex2D(FabulaGlow, texcoord).rgb, tex2D(FabulaWide, texcoord).rgb, Bloom);
-#if FABULA_LIFT
-	// stretched the way the frame's top was so it matches what it glows off. A
-	// lamp in the dark glows; a lit LR frame would only wash out
-	float3 glow = saturate(light * stretch);
-	color = 1.0 - (1.0 - saturate(color)) * (1.0 - Glow * (1.0 - smoothstep(0.3, 0.55, steady.b)) * glow);
 
-	// behind the HUD the haze coming off and the added texture put a busy,
-	// darker ground under a dark gauge and outlined numbers. The game's softer
-	// picture there is what the HUD was drawn against
-	color = lerp(saturate(color), game, Hud * HudMask(texcoord));
-#else
 	// XIII and XIII-2 have no clock, so their light glows by day too. That bloom
 	// off sunlit stone and crystal is most of what makes the look read
 	if (Filmic)
@@ -712,16 +843,16 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 		float3 glow = saturate(light);
 		color = 1.0 - (1.0 - saturate(color)) * (1.0 - Glow * glow);
 	}
-#endif
 
 	return saturate(color);
 }
+#endif
 
 #if FABULA_HAZE
 technique FabulaLous < ui_label = "Fabula-Lous XIII-2"; ui_tooltip = "The preset's grade for XIII-2: the veil off hazy places, contrast, vibrance, local contrast, a soft glow, warm light, AgX."; >
 #else
 	#if FABULA_LIFT
-technique FabulaLous < ui_label = "Fabula-Lous LR"; ui_tooltip = "The preset's grade for Lightning Returns, read off each frame: the top stretched as far as it has room, a lit frame's haze off, the shadows down, local contrast, a glow at night, contrast, vibrance."; >
+technique FabulaLous < ui_label = "Fabula-Lous LR"; ui_tooltip = "The preset's grade for Lightning Returns, read off each frame: the top stretched as far as it has room, a lit frame's haze off, contrast, vibrance, local contrast, a glow at night, AgX with its Punchy look, and a gentler look in dark places than lit ones."; >
 	#else
 technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grade: contrast, a calmer bright end, vibrance, local contrast, a soft glow, warm light, AgX."; >
 	#endif
@@ -814,14 +945,13 @@ technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grad
 		PixelShader = FabulaKeptPass;
 		RenderTarget = FabulaKeptTex;
 	}
-#else
+#endif
 	pass Agx
 	{
 		VertexShader = PostProcessVS;
 		PixelShader = FabulaAgxPass;
 		RenderTarget = FabulaAgxTex;
 	}
-#endif
 	pass Bright
 	{
 		VertexShader = PostProcessVS;
@@ -858,9 +988,22 @@ technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grad
 		PixelShader = FabulaWideDownPass;
 		RenderTarget = FabulaWideTex;
 	}
+#if FABULA_LIFT
+	pass Grade
+	{
+		VertexShader = PostProcessVS;
+		PixelShader = FabulaLousPass;
+	}
+	pass
+	{
+		VertexShader = PostProcessVS;
+		PixelShader = FabulaShowPass;
+	}
+#else
 	pass
 	{
 		VertexShader = PostProcessVS;
 		PixelShader = FabulaLousPass;
 	}
+#endif
 }

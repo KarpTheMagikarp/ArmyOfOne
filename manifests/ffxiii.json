@@ -282,7 +282,7 @@
         {
           "source": "assets/mods/reshade/reshade-shaders/Shaders/FabulaLous.fx",
           "target": "ReShade/reshade-shaders/Shaders/FabulaLous.fx",
-          "sha256": "0c0811672df67b535b2c1aa15da5cd16d4b178466862cd75c56e8350785ed560"
+          "sha256": "92b828888713f4de54b4f6b500f120d5465f913133331fe50652ff790c7430ed"
         },
         {
           "source": "assets/mods/reshade/reshade-shaders/Textures/AreaTex.png",

@@ -544,9 +544,16 @@ def test_the_look_stays_in_bounds(game):
         # a sepia filter
         assert 0 < float(grade["Warmth"]) <= 0.1
     else:
-        # LR's glow is a night thing and keeps the tight halo, and its light
-        # already carries the clock's own colour
-        assert float(grade["Bloom"]) == 0 and float(grade["Warmth"]) == 0
+        # the lit look is the strong one, and still short of repainting Luxerion
+        # gold: its warmth and the colour Punch adds stay small
+        assert 0 < float(grade["Clarity"]) <= 0.8 and 0 < float(grade["Glow"]) <= 0.6
+        assert 0 < float(grade["Warmth"]) <= 0.05 and float(grade["PunchColour"]) <= 0.5
+        assert 0 < float(grade["Exposure"]) <= 0.75 and float(grade["Vignette"]) <= 0.4
+        assert grade["Filmic"] == "1"
+        # and a dark place never gets more of anything than a lit one, so a
+        # corridor keeps the mood it was drawn with
+        for knob in ("Vibrance", "Clarity", "Glow", "Warmth", "Exposure", "Punch", "PunchColour", "Vignette"):
+            assert 0 <= float(grade["Dark" + knob]) <= float(grade[knob]), knob
     # predication and depth edges both read the depth buffer, which nothing
     # here counts on ReShade finding in a D3D9 game
     assert preset["SMAA.fx"]["PredicationEnabled"] == "0"
@@ -589,21 +596,23 @@ def test_only_xiii2s_preset_turns_the_haze_on():
     assert definitions(xiii2["FabulaLous.fx"]) == {"FABULA_HAZE": "1"}
     assert definitions(lr["FabulaLous.fx"]) == {"FABULA_LIFT": "1"}
     lifted = code(grade, {"FABULA_LIFT": "1"})
-    # blurred small, read off that copy and settled, then the glow, then the grade
+    # blurred small, read off that copy and settled, AgX's table, the glow, then the
+    # grade and AgX over it, each pass into the frame
     assert re.findall(r"\bpass\b\s*(\w*)", lifted) == [
-        "Quarter", "Across", "Down", "Cell", "Read", "Settle", "Kept",
-        "Bright", "GlowAcross", "GlowDown", "Wide", "WideAcross", "WideDown", ""]
+        "Quarter", "Across", "Down", "Cell", "Read", "Settle", "Kept", "Agx",
+        "Bright", "GlowAcross", "GlowDown", "Wide", "WideAcross", "WideDown", "Grade", ""]
     assert re.findall(r"RenderTarget\s*=\s*(\w+)", lifted) == [
         "FabulaQuarterTex", "FabulaSoftTex", "FabulaQuarterTex",
-        "FabulaCellTex", "FabulaReadTex", "FabulaSettledTex", "FabulaKeptTex",
+        "FabulaCellTex", "FabulaReadTex", "FabulaSettledTex", "FabulaKeptTex", "FabulaAgxTex",
         "FabulaGlowTex", "FabulaGlowSoftTex", "FabulaGlowTex",
         "FabulaWideTex", "FabulaWideSoftTex", "FabulaWideTex"]
+    assert re.findall(r"PixelShader\s*=\s*(\w+)", lifted)[-2:] == ["FabulaLousPass", "FabulaShowPass"]
     # what keeps it cheap at 4K: nothing it draws into is bigger than a quarter
     # of the frame across, and what it reads the frame into is a fixed 32x18 or
     # one pixel, so its passes together touch less than one full frame
     sizes = re.findall(r"texture \w+ \{ Width = BUFFER_WIDTH / (\d+); Height = BUFFER_HEIGHT / (\d+);", lifted)
     fixed = re.findall(r"texture \w+ \{ Width = (\d+); Height = (\d+);", lifted)
-    assert len(sizes) == 6 and len(fixed) == 4
+    assert len(sizes) == 6 and len(fixed) == 5
     assert len(sizes) + len(fixed) == len(re.findall(r"\btexture\b", lifted))
     assert all(int(w) >= 4 and w == h for w, h in sizes)
     assert all(int(w) * int(h) <= 32 * 18 for w, h in fixed)
@@ -614,10 +623,10 @@ def test_only_xiii2s_preset_turns_the_haze_on():
     assert {"Whites", "Blacks", "Clarity", "Glow", "Haze"} <= set(uniforms(grade, {"FABULA_LIFT": "1"}))
     assert {"Clarity", "Glow"} <= set(uniforms(grade, {}))
     assert not {"Whites", "Blacks", "Hud", "Haze"} & set(uniforms(grade, {}))
-    # LR's light already comes off its own lift, so it never takes the AgX path
-    assert {"Filmic", "Exposure"} <= set(uniforms(grade, {}))
-    assert not {"Filmic", "Exposure"} & set(uniforms(grade, {"FABULA_LIFT": "1"}))
-    assert "FabulaAgxTex" not in code(grade, {"FABULA_LIFT": "1"})
+    # every game shows its light through AgX, and only LR splits it into two looks
+    assert {"Filmic", "Exposure"} <= set(uniforms(grade, {})) & set(uniforms(grade, {"FABULA_LIFT": "1"}))
+    assert "FabulaAgxTex" in lifted
+    assert not {"Punch", "PunchColour", "Vignette", "DarkGlow"} & set(uniforms(grade, {}))
 
     plain = code(grade, {})
     assert re.findall(r"\bpass\b\s*(\w*)", plain) == [
@@ -669,7 +678,7 @@ def test_lr_reads_each_frame_before_it_stretches_it():
     assert "max(frame.g, steady.g)" not in lifted
     assert "Shoulder(lit * stretch) / Shoulder(stretch)" in lifted
     assert re.search(r"smoothstep\(0\.3, 0\.42, min\(frame\.b, steady\.b\)\)", lifted)
-    assert re.search(r"Glow \* \(1\.0 - smoothstep\(0\.3, 0\.55, steady\.b\)\)", lifted)
+    assert re.search(r"lerp\(DarkGlow, Glow, look\) \* \(1\.0 - smoothstep\(0\.3, 0\.55, steady\.b\)\)", lifted)
     # and a frame with nothing kept yet is read as it is, not settled from zero
     assert "kept ? eased : now.rgb" in lifted
     # white cloth in sky-lit shade keeps the tint the game gave it, mid tones only,
@@ -1607,6 +1616,29 @@ def test_a_preset_by_that_name_in_somebody_elses_reshade_stays_put(world):
 
     assert sorted(p.name for p in home.iterdir()) == ["Crystarium.ini", "ReShade.ini", "d3d9.dll"]
     assert (home / "ReShade.ini").read_bytes() == b"[GENERAL]\r\nPresetPath=.\\Crystarium.ini\r\n"
+
+
+def test_lr_has_a_look_for_lit_places_and_one_for_dark_ones():
+    """
+    Punch and exposure that take the grey veil off a Luxerion street by day turn a
+    corridor to mud, so LR blends two looks by how lit the settled frame is, in
+    both passes alike, so the grade and AgX over it always agree on where they are
+    """
+    lifted = code(SHADERS / "FabulaLous.fx", {"FABULA_LIFT": "1"})
+    assert lifted.count("float look = smoothstep(0.14, 0.3, steady.b);") == 2
+    for knob in ("Vibrance", "Clarity", "Glow", "Warmth", "Exposure", "Punch", "PunchColour", "Vignette"):
+        assert f"lerp(Dark{knob}, {knob}, look)" in lifted, knob
+    declared = uniforms(SHADERS / "FabulaLous.fx", {"FABULA_LIFT": "1"})
+    assert all('ui_category = "Dark places"' in notes for name, (_, notes) in declared.items()
+               if name.startswith("Dark"))
+    # a sky or skylight the game drew near white keeps its level and takes no glow
+    assert "lerp(exp2(lerp(DarkExposure, Exposure, look)), 1.0, keep)" in lifted
+    assert "(1.0 - keep)" in lifted
+    # the old backdrop put the ungraded game behind the HUD, which drew a box
+    # once the HUD was hidden for a recording. Only the added texture and the
+    # vignette stay off it now
+    assert "float3 game" not in lifted and "lerp(saturate(color), game" not in lifted
+    assert lifted.count("(1.0 - Hud * HudMask(texcoord))") == 2
 
 
 def test_agx_reads_back_what_it_shows():

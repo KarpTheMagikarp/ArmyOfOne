@@ -73,10 +73,14 @@ FabulaLous.fx are this patcher's own.
     Fabula-Lous Shader LR.ini
                      LR's, under the same name again. The same SMAA and
                      LumaSharpen, then FabulaLous with FABULA_LIFT=1: Whites
-                     0.05 at most, Blacks 0, Haze 0.15, Clarity 0.25, Glow
-                     0.06, contrast 0.14, Highlights 0.02, vibrance 0.10,
-                     and the game's own picture kept behind the field HUD
-                     at 16:9 (Hud 1.0).
+                     0.05 at most, Blacks 0, Haze 0.15, contrast 0.15,
+                     Highlights 0.02, Bloom width 0.6, Filmic on, and two
+                     looks. Lit places: vibrance 0.20, Clarity 0.50, Glow
+                     0.35, Warmth 0.03, Exposure 0.5, Punch 0.7, Punch colour
+                     0.4, Vignette 0.3. Dark places: vibrance 0.12, Clarity
+                     0.40, Glow 0.25, Warmth 0, Exposure 0.2, Punch 0.3, Punch
+                     colour 0.3, Vignette 0.15. Clarity and the vignette stay
+                     off the field HUD at 16:9 (Hud 1.0).
 
 The grade is its own effect because of where FFXIII puts its brightest places.
 Orphan's Cradle and the haze over Nautilus Park are drawn near white already,
@@ -101,8 +105,7 @@ glow runs by day too, and Bloom width blends in a copy blurred again at a
 sixteenth, so light spreads into a soft haze rather than a tight halo. Warmth
 leans the light gold and the shade blue along a tint with no luma in it, so
 nothing gets brighter or darker. Glow past about 0.3 fills a sky's gradient in
-and flattens it, so both sit at 0.16. LR keeps Bloom width and Warmth
-at 0, so it draws what it did.
+and flattens it, so both sit at 0.16.
 
 Filmic is the last step for XIII and XIII-2. By the time ReShade sees a frame
 the game has tone mapped it and clipped it to white, so there's no light left
@@ -116,7 +119,7 @@ added to it as light, taken off a copy held to 4 so a clipped sky can't decide
 how much it is; then forwards through AgX to the screen. What it gives: a
 brighter frame whose top rolls off toward white instead of clipping, and bloom
 that builds up where it lands instead of screening the frame toward grey. LR
-doesn't take it, since its top is already stretched off each frame's room.
+takes it too, after its own stretch, in a pass of its own (below).
 
 XIII-2 lays a grey veil over its sunlit places, the desert at dusk, New Bodhum,
 Academia's streets, and its dark rooms have none, so no fixed curve suits both.
@@ -200,12 +203,45 @@ everywhere. Every pass draws into a texture a quarter of the frame across at
 most, or the fixed 32x18 grid and three single pixels, so together they touch
 less than one full frame.
 
+That first LR grade moved the game about as far as XIII's recipe would have,
+and next to the game it read as a filter rather than a new look. What LR's
+frames actually lack is light: no filmic roll-off, a grey veil over lit
+streets, lamps that read as dots. So it now goes through AgX like XIII, with
+AgX's Punchy look on top: a power on the curve's output (1 + 0.35 x Punch) for
+denser mids, and the saturation that look adds split off as Punch colour
+(1 + 0.4 x it), so the depth goes up without Luxerion turning gold. Exposure
+lifts the mids back so the frame doesn't just get darker, and fades out over
+what the game already drew near white (from 0.55 to 0.9 of the brightest
+channel), along with the glow, so a skylight keeps its gradient; at a flat 0.5
+stops the station's roof went to a white rectangle. A vignette, never over the
+HUD, takes the corners down.
+
+All of that suits a street by day and turns a corridor to mud, so LR has two
+looks, blended by the settled mean luma between 0.14 and 0.3: a torchlit room
+and a corridor get the dark one, Luxerion and Yusnaan's streets the lit one,
+the station at 6am about half of each. Settled, so walking out of a corridor
+eases from one to the other. The dark look never gets more of anything than
+the lit one. Measured against the game on the player's Luxerion shots at dawn,
+noon and dusk and Yusnaan's at night: about a quarter to a third more local
+contrast, up to half again the colour in an open square, and about 10% darker
+in the mids of a lit frame, the depth Punch adds.
+
+The old HUD backdrop put the game's ungraded picture behind the gauge and the
+map. With the grade this strong and the HUD hidden for a recording, that was
+a box 12 levels off the frame around it, so only Clarity's added detail and
+the vignette stay off the HUD now, which is what made it hard to read.
+
+AgX, the glow and the vignette run in a second pass over what the grade
+writes, so neither pass is near what a D3D9 pixel shader can hold. The frame
+between them is 8 bit, half a level at most before AgX reads it back, the
+same as the game frame XIII's AgX starts from.
+
 Tuned on the player's sixteen shots of the first day, night, morning and noon,
 taken back through src_59's grade to what the game drew and run through this
 one in numpy. Dead Dunes at noon goes from 54% of the frame with a channel at
 255 to 7%, the Wildlands morning from 21% to 0.3%, and the night shots move by
-a level or two. Every pass compiles with Microsoft's d3dcompiler_47 for ps_3_0
-as ReShade 6.8 assembles it; not yet seen in game.
+a level or two. The two looks were tuned on about 40 more, saved by ReShade before
+and after the grade, so every slider ran on what the game drew.
 
 Where it goes
 -------------

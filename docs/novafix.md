@@ -132,7 +132,7 @@ After SMAA (High: 16 edge steps, 8 diagonal) and LumaSharpen.
 - **Every game.** Clarity (local contrast off a blurred quarter size copy,
   damped on hard edges so the HUD doesn't halo) and Glow (the brightest light
   blurred at an eighth and screened on).
-- **Filmic** (XIII and XIII-2). The game's frame is already tone mapped and
+- **Filmic** (every game). The game's frame is already tone mapped and
   clipped, so it's run backwards through AgX (a 256 texel inverse of its curve,
   rebuilt each frame by bisection) to get light back, Exposure and the glow are
   added as light, and it's shown through AgX again. With nothing added the
@@ -152,12 +152,17 @@ After SMAA (High: 16 edge steps, 8 diagonal) and LumaSharpen.
 - **LR** (`FABULA_LIFT`). LR has a day/night clock, so it reads a quarter-size
   frame every frame (brightest cell, mean, veil) on the same 32x18 grid,
   settled over time. The top is stretched only by the room under white, up to
-  0.05, with a tanh shoulder from 0.85. Haze 0.15, Clarity 0.25, Glow 0.06
-  (dark frames only), Bloom width 0, Warmth 0, Blacks 0, Contrast 0.14, Highlights 0.02, Vibrance 0.10.
-  Sky-lit white surfaces keep the game's tint. Behind the field HUD (gauge
-  bottom left, map and clock top right) the grade fades back to the game's
-  picture (`Hud` 1.0), at 16:9 only. Everything reads a quarter and an eighth
-  size copy plus the 32x18 grid, well under a millisecond at 4K.
+  0.05, with a tanh shoulder from 0.85. Haze 0.15, Blacks 0, Contrast 0.15,
+  Highlights 0.02, Bloom width 0.6, Filmic on with AgX's Punchy look (Punch for
+  denser mids, Punch colour for how much colour comes with it). Two looks,
+  blended by the settled mean between 0.14 and 0.3: lit places get Vibrance
+  0.20, Clarity 0.50, Glow 0.35, Warmth 0.03, Exposure 0.5, Punch 0.7, Punch
+  colour 0.4, Vignette 0.3; dark places Vibrance 0.12, Clarity 0.40, Glow 0.25,
+  Warmth 0, Exposure 0.2, Punch 0.3, Punch colour 0.3, Vignette 0.15. Glow is
+  a night thing either way. Exposure and glow fade out over what the game drew
+  near white, so a skylight keeps its gradient. Sky-lit white surfaces keep the
+  game's tint. Clarity and the vignette stay off the field HUD (`Hud` 1.0), at
+  16:9 only. AgX runs in a second pass after the grade.
 
 `tests/test_shader_compile.py` runs every effect each preset uses through
 ReShade 6.8's own preprocessor and parser with that preset's defines; an effect
