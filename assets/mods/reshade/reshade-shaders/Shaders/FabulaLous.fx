@@ -635,13 +635,17 @@ float4 FabulaKeptPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 }
 
 // LR's field HUD at 16:9, in screen fractions: the gauge with its bars bottom
-// left, the map, clock and day count top right. Feathered, so the hand-off
-// to the graded picture around them doesn't draw a line
+// left, the map, clock and day count top right. Whole inside the box, then
+// easing off over a fifth of the screen outside it, round at the corners. A
+// short square feather was fine over grass and trees, but over a plain sky the
+// vignette stopping at it drew the box
 float HudBox(float2 uv, float4 box)
 {
-	const float feather = 0.03;
-	float2 inside = min(uv - box.xy, box.zw - uv) / feather;
-	return smoothstep(0.0, 1.0, min(inside.x, inside.y * 9.0 / 16.0) + 0.5);
+	// in screen heights, so it eases off as far across as it does down
+	float2 aspect = float2(BUFFER_ASPECT_RATIO, 1.0);
+	float2 extent = (box.zw - box.xy) * 0.5 * aspect;
+	float2 off = abs((uv - (box.xy + box.zw) * 0.5) * aspect) - extent;
+	return 1.0 - smoothstep(0.0, 0.2, length(max(off, 0.0)));
 }
 
 float HudMask(float2 uv)
