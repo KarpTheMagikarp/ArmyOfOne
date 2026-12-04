@@ -656,6 +656,21 @@ float Shoulder(float x)
 {
 	return x > 0.85 ? 0.85 + 0.15 * tanh((x - 0.85) / 0.15) : x;
 }
+
+// how far the frame is a flat field near white: the logo, the load menu's glow, a
+// fade through white. The veil read is its darkest channel leaning on the darker
+// cells, so it only gets this high when nearly every cell is near white, which no
+// place in the field is. On a field that flat the vignette's falloff and the hole
+// it leaves for the HUD show up as grey patches and a box, the glow puts a grey haze
+// round dark text, and there's no texture for clarity to bring out. This frame's
+// read or the settled one, whichever's higher, so it lets go the moment a white
+// screen shows and eases back as the settled read comes down off it
+float Flat()
+{
+	float now = tex2Dlod(FabulaRead, float4(0.5, 0.5, 0.0, 0.0)).r;
+	float settled = tex2Dlod(FabulaSettled, float4(0.5, 0.5, 0.0, 0.0)).r;
+	return smoothstep(0.55, 0.75, max(now, settled));
+}
 #endif
 
 float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
@@ -725,7 +740,7 @@ float3 FabulaLousPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	// a busy, darker ground behind a dark gauge and outlined numbers is what made
 	// the HUD hard to read, so the added texture stays off it. The rest of the
 	// grade goes over it, since a box of the ungraded game showed once it was hidden
-	float clarity = lerp(DarkClarity, Clarity, look) * (1.0 - Hud * HudMask(texcoord));
+	float clarity = lerp(DarkClarity, Clarity, look) * (1.0 - Hud * HudMask(texcoord)) * (1.0 - Flat());
 	float warmth = lerp(DarkWarmth, Warmth, look);
 #else
 	float vibrance = Vibrance;
@@ -798,8 +813,10 @@ float3 FabulaShowPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	float3 color = tex2D(ReShade::BackBuffer, texcoord).rgb;
 	float4 steady = tex2Dlod(FabulaSettled, float4(0.5, 0.5, 0.0, 0.0));
 	float look = smoothstep(0.14, 0.3, steady.b);
-	// a lamp in the dark glows; a lit LR frame would only wash out
-	float glow = lerp(DarkGlow, Glow, look) * (1.0 - smoothstep(0.3, 0.55, steady.b));
+	float blank = Flat();
+	// a lamp in the dark glows; a lit LR frame would only wash out. The settled
+	// mean is slow to climb, so a fade into a white screen leans on Flat to stop it
+	float glow = lerp(DarkGlow, Glow, look) * (1.0 - smoothstep(0.3, 0.55, steady.b)) * (1.0 - blank);
 	float3 light = lerp(tex2D(FabulaGlow, texcoord).rgb, tex2D(FabulaWide, texcoord).rgb, Bloom);
 
 	if (Filmic)
@@ -823,7 +840,7 @@ float3 FabulaShowPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	// by distance from the middle with the frame's shape kept, 1 at a corner
 	float2 off = (texcoord - 0.5) * float2(1.0, 1.0 / BUFFER_ASPECT_RATIO);
 	float corner = length(off) / length(float2(0.5, 0.5 / BUFFER_ASPECT_RATIO));
-	color *= 1.0 - lerp(DarkVignette, Vignette, look) * smoothstep(0.45, 1.1, corner) * (1.0 - Hud * HudMask(texcoord));
+	color *= 1.0 - lerp(DarkVignette, Vignette, look) * smoothstep(0.45, 1.1, corner) * (1.0 - Hud * HudMask(texcoord)) * (1.0 - blank);
 	return saturate(color);
 }
 #else
