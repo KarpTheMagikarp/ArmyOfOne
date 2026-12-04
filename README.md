@@ -25,7 +25,8 @@ wants to come back without the hassle. Enjoy!
 - HD texture packs installed for you, just drop the FF XIII HD Project or
   FF XIII-2 HD onto the window and pick what you want. No command prompts, and
   it backs everything up first.
-- Mouse support for Lightning Returns, since it shipped without any.
+- Mouse support for Lightning Returns, since it shipped without any, plus my own
+  engine fixes for its stutter, so busy towns stop dropping to 30 FPS.
 - Save Anywhere for XIII if you want it, so you can save from the pause menu
   while you're exploring and load right back where you were standing.
 - Fixed audio for XIII-2, plus an optional visual preset I made for all three

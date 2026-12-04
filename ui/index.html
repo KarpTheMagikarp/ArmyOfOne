@@ -2014,6 +2014,14 @@ const FALLBACK_MANIFEST = {
           "wired": true
         },
         {
+          "id": "lrengine",
+          "name": "LR Engine Fixes",
+          "kind": "required",
+          "help": "Smooths out the stutter and the drops to 30 FPS in busy towns.",
+          "why": "The game holds any frame that misses 60 FPS to 30, waits on the graphics card for every texture it streams in, and recompiles shaders it already has. This fixes all three inside the engine.",
+          "wired": true
+        },
+        {
           "id": "reshade",
           "name": "Fabula-Lous Shader",
           "kind": "optional",
@@ -2025,7 +2033,7 @@ const FALLBACK_MANIFEST = {
         {
           "id": "saviors",
           "name": "Savior's Patch",
-          "help": "Cuts the stutter when the game loads new areas. You can tune it in Settings once it's in.",
+          "help": "Extra options on top of LR Engine Fixes, like a frame rate unlock past 60. You can tune it in Settings once it's in.",
           "kind": "extra",
           "page": "https://www.nexusmods.com/lightningreturnsfinalfantasy13/mods/36?tab=files",
           "get": "Press Download on the main file. It's picked up from there.",
@@ -2055,7 +2063,7 @@ const FALLBACK_MANIFEST = {
       ]
     }
   ],
-  "built": 1794556525
+  "built": 1796357380
 };
 let MANIFEST = FALLBACK_MANIFEST;
 const GAMES = () => MANIFEST.games;

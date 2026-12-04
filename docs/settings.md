@@ -70,7 +70,9 @@ window back (see [patching.md](patching.md)).
 
 ## Savior's Patch (LR)
 
-Fixes LR's area-load stutter by reworking asset streaming and the frame pacer.
+Optional on LR: the stutter is LR Engine Fixes' job, which steps aside for any
+of Savior's fixes that are on in the same spots. What Savior's adds on top is
+a frame rate unlock past 60 and its graphics options.
 Its rows appear once its `dinput8.dll` is beside `LRFF13.exe` and names
 `SaviorsPatch.ini` (`novafix_config.owner_in`). The ini is flat `Key=integer`
 with `#` comments. Seven rows out of about 140 keys, every key and range read

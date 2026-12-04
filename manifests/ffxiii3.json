@@ -16,7 +16,7 @@
       "ui_job_id": "laa",
       "build_guard": "lr_laa",
       "player_note": "Lets the game use more memory, which prevents out-of-memory crashes in long sessions.",
-      "notes": "LRFF13.exe is 32-bit: NovaFix's lightning_returns title adapter fingerprints it as IMAGE_FILE_MACHINE_I386 with a PE32 optional header. A 32-bit process is capped at 2GB of user address space without this flag, whatever the machine has.\\n\\nLR needs this more than the other two do. NovaFix's readme says that without the 4GB patch the game 'is likely to CRASH before even reaching gameplay'.\\n\\nand unlike XIII, editing the executable is fine here. NovaFix's build catalogs name the DRM where it exists: XIII's builds are labelled 'Steam 2014 (original CEG executable)' and XIII-2's 'Steam 2014 CEG layout (modified executable)'. LR's single build is 'Steam 2021 executable' with no CEG anywhere in it, and the adapter still carries a 'Steam 2021 layout (modified executable)' variant, so a modified LRFF13.exe is a state NovaFix expects to see. The readme's warning that other 4GB patches 'trigger Steam DRM' is about the 2014 titles, which is also where FF13Fix and untouched.exe come in.\\n\\nlr_laa_guard still checks the image is 32-bit and still defers to the launch check, because an executable nobody has a hash for is not one to be confident about, and that check costs nothing when it passes.\\n\\nno backup, for XIII-2's reason. clear_laa_flag is an exact inverse of flip_laa_flag and this bit is the only byte we touch, so there is nothing a copy of the executable would restore that clearing the flag does not. XIII is the exception and keeps untouched.exe because the shim SERVES that file to the DRM, which is a second job a backup happens to do there.\\n\\nan LAA-only edit does not move .text or SizeOfImage, so NovaFix's fingerprint still matches and the proxy loads normally. same reasoning as ffxiii2.json.\\n\\nthis is a stability patch, not a performance one. the stutter is what Savior's Patch is for, which is Worth getting now."
+      "notes": "LRFF13.exe is 32-bit: NovaFix's lightning_returns title adapter fingerprints it as IMAGE_FILE_MACHINE_I386 with a PE32 optional header. A 32-bit process is capped at 2GB of user address space without this flag, whatever the machine has.\\n\\nLR needs this more than the other two do. NovaFix's readme says that without the 4GB patch the game 'is likely to CRASH before even reaching gameplay'.\\n\\nand unlike XIII, editing the executable is fine here. NovaFix's build catalogs name the DRM where it exists: XIII's builds are labelled 'Steam 2014 (original CEG executable)' and XIII-2's 'Steam 2014 CEG layout (modified executable)'. LR's single build is 'Steam 2021 executable' with no CEG anywhere in it, and the adapter still carries a 'Steam 2021 layout (modified executable)' variant, so a modified LRFF13.exe is a state NovaFix expects to see. The readme's warning that other 4GB patches 'trigger Steam DRM' is about the 2014 titles, which is also where FF13Fix and untouched.exe come in.\\n\\nlr_laa_guard still checks the image is 32-bit and still defers to the launch check, because an executable nobody has a hash for is not one to be confident about, and that check costs nothing when it passes.\\n\\nno backup, for XIII-2's reason. clear_laa_flag is an exact inverse of flip_laa_flag and this bit is the only byte we touch, so there is nothing a copy of the executable would restore that clearing the flag does not. XIII is the exception and keeps untouched.exe because the shim SERVES that file to the DRM, which is a second job a backup happens to do there.\\n\\nan LAA-only edit does not move .text or SizeOfImage, so NovaFix's fingerprint still matches and the proxy loads normally. same reasoning as ffxiii2.json.\\n\\nthis is a stability patch, not a performance one. the stutter is what LR Engine Fixes is for."
     },
     {
       "id": "install_novafix",
@@ -71,6 +71,39 @@
       "notes": "a NovaFix add-on (addon-src/lr-mouse, tools/build_lr_mouse.sh), so it goes in after NovaFix and lands in whichever add-on folder NovaFix is actually reading. it hooks the pad update (clicks go in through pad+0xE8, the game's one-frame extra held mask), the field's camera input handler and PlayerObjectController's update (together they say Lightning's yours to move), and PeekMessageA (the cursor hide has to run on the window thread). menus are read, not hooked: the GUI manager's input gate (+0xBC) and top window (+0x4D0) say a menu has the pad, and the wheel and clicks go in through the same +0xE8 mask. camera movement is added to pad 0's right stick, which is what the controller reads.\n\nlr-mouse.ini is config: the player's once they change it, picked up live by the add-on. a missing one means defaults.\n\nonly the Steam LRFF13.exe. each hook site's bytes are checked first, and anything else gets a line in lr-mouse.log and an add-on that does nothing."
     },
     {
+      "id": "install_lr_engine_fixes",
+      "label": "LR Engine Fixes",
+      "type": "bundled_install",
+      "install_relative_path": "addons/lr-engine-fixes",
+      "bundled_files": [
+        {
+          "source": "assets/mods/lr-engine-fixes/lr_engine_fixes.asi",
+          "target": "lr_engine_fixes.asi",
+          "sha256": "e70ea9941e1bf2e9c283275596b28fc0fe70ed557140216a25f61186dabc6e6e"
+        },
+        {
+          "source": "assets/mods/lr-engine-fixes/lr-engine-fixes.ini",
+          "target": "lr-engine-fixes.ini",
+          "config": true,
+          "sha256": "8e42effe21097672406f1f5a67d14ac674ab8392f4899393af17ea204e47f040"
+        },
+        {
+          "source": "assets/mods/lr-engine-fixes/LICENSE-MinHook.txt",
+          "target": "LICENSE-MinHook.txt",
+          "sha256": "d5c2224982b0b95a16b098a561335fa93f3eaf4d0aa964b7843edb986df78dc8"
+        }
+      ],
+      "requires": [
+        "install_novafix"
+      ],
+      "default_enabled": true,
+      "requires_backup": false,
+      "ui_job_id": "lrengine",
+      "credit": "made for this patcher, with MinHook by Tsuda Kageyu (BSD 2-Clause)",
+      "player_note": "Smooths out the stutter and the drops to 30 FPS in busy towns.",
+      "notes": "a NovaFix add-on (addon-src/lr-engine-fixes, tools/build_lr_engine_fixes.sh), so it goes in after NovaFix and lands in whichever add-on folder NovaFix is reading. five fixes, each measured in Yusnaan's Reveler's Quarter with a probe add-on before it went in: texture streaming (the game's dynamic DXT textures become plain default ones with a system memory twin, each level uploaded as it's unlocked), a shader cache that also writes shader-cache.bin and makes last run's shaders at device creation, DISCARD on whole-level locks of one-level dynamic textures the render thread rewrites every frame, the frame limiter's round-up (0x6C3165) turned into a round-down for late frames so a 17ms frame isn't held to 33ms, and the limiter's GPU wait (its two calls to 0x696090) waiting on the previous frame's event query instead of this one's.\n\nthe game's clock still moves in whole 59.94Hz ticks, which is what keeps prompts and stamina right; uneven steps are what Savior's SimDeltaFix exists for, and nothing here takes one.\n\nwith Savior's Patch in (its dinput8.dll and SaviorsPatch.ini beside the exe), each fix whose Savior's counterpart is on stands aside and says so in lr-engine-fixes.log: StagingUpload, DiscardFix, ShaderThrottle, UnlockFramerate and GpuSyncSkip.\n\nlr-engine-fixes.ini is config, read at launch. only the Steam LRFF13.exe gets the limiter fixes: their bytes are checked first. the texture and shader fixes are plain D3D9 and work on anything."
+    },
+    {
       "id": "install_saviors_patch",
       "label": "Savior's Patch",
       "type": "nexus",
@@ -84,8 +117,8 @@
         "dinput8.dll"
       ],
       "credit": "Savior's Patch by dendonflo (GPL-3.0)",
-      "player_note": "Cuts the stutter when the game loads new areas. Its settings show up in Settings once it's in.",
-      "notes": "Worth getting, not Apply: it doesn't ship with the patcher any more. The page's download goes in through the Mods drawer like any loader mod, a dinput8.dll beside LRFF13.exe, and bridge.loader_mods() ties it back to this row by its name and that dll, which is all expects is for.\n\nin_mods is for what an earlier version's Apply put in: the record names the dll, so it's listed under Installed and Remove takes it off, its SaviorsPatch.log with it (RUNTIME_LOGS).\n\nit's still the answer to 'LR stutters', and the 4GB patch is not: asset streaming and the frame pacer are what it reworks, which FF13Fix issue #45 and DSOGaming's 40-50% GPU use during the hitches both point at.\n\ndinput8.dll, so it doesn't fight NovaFix for d3d9.dll. its settings live in SaviorsPatch.ini, which the Settings drawer writes once the dll beside the exe is this one (novafix_config.owner_in). the rows are SAVIORS_SETTINGS, read off g_toggles and g_numerics in the mod's 08_config_persist.c. ambient occlusion is left out on purpose (28 keys, a look rather than a fix) and so is VSync, which NovaFix forces immediate for LR at device creation and reset, and NovaFix touches the present parameters last."
+      "player_note": "Extra options on top of LR Engine Fixes, like a frame rate unlock past 60. Its settings show up in Settings once it's in.",
+      "notes": "Worth getting, not Apply: it doesn't ship with the patcher any more. The page's download goes in through the Mods drawer like any loader mod, a dinput8.dll beside LRFF13.exe, and bridge.loader_mods() ties it back to this row by its name and that dll, which is all expects is for.\n\nin_mods is for what an earlier version's Apply put in: the record names the dll, so it's listed under Installed and Remove takes it off, its SaviorsPatch.log with it (RUNTIME_LOGS).\n\nthe stutter is LR Engine Fixes' job now (install_lr_engine_fixes), which stands aside for whichever of Savior's fixes are on in the same spots. what Savior's still adds is a frame rate unlock past 60 and its graphics options.\n\ndinput8.dll, so it doesn't fight NovaFix for d3d9.dll. its settings live in SaviorsPatch.ini, which the Settings drawer writes once the dll beside the exe is this one (novafix_config.owner_in). the rows are SAVIORS_SETTINGS, read off g_toggles and g_numerics in the mod's 08_config_persist.c. ambient occlusion is left out on purpose (28 keys, a look rather than a fix) and so is VSync, which NovaFix forces immediate for LR at device creation and reset, and NovaFix touches the present parameters last."
     },
     {
       "id": "restore_outerworld_addons",

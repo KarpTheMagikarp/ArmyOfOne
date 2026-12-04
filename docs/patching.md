@@ -16,7 +16,8 @@
 | XIII-2 | FF XIII-2 HD | dropped on the Mods drawer, same pipeline as XIII's |
 | XIII-2 | Console Content Patch | Worth getting; its `.bat` is read, not run, and the 1.0 costumes decoded from its xdelta patches |
 | LR | Mouse Support | NovaFix add-on, see below |
-| LR | Savior's Patch | Worth getting; `dinput8.dll` beside `LRFF13.exe`, settings in the drawer |
+| LR | LR Engine Fixes | NovaFix add-on, see below |
+| LR | Savior's Patch | Worth getting, for a frame rate unlock past 60 and its graphics options; `dinput8.dll` beside `LRFF13.exe`, settings in the drawer |
 | LR | DLC Restoration | Worth getting; Surihix's two patchers' `PatchData.bin` read and applied in both voice sets ([file-mods.md](file-mods.md)) |
 
 ## Is it applied?
@@ -129,6 +130,37 @@ camera's deadzone, divided by frame time), and menus through the GUI manager's
 top window (wheel is up/down, left decide, right cancel). Raw DirectInput, no
 Windows acceleration. Sensitivity, invert and `Menus=0` are in
 `addons\lr-mouse\lr-mouse.ini`, read live. The source header has the addresses.
+
+## LR Engine Fixes
+
+A NovaFix add-on, `addon-src/lr-engine-fixes`, for LR's stutter and its drops
+to 30 in busy towns. Each fix was measured in Yusnaan's Reveler's Quarter
+before it went in, and each has its own switch in
+`addons\lr-engine-fixes\lr-engine-fixes.ini` (read at launch):
+
+- `TextureStreaming`: the game's dynamic DXT textures become plain default
+  ones with a system memory twin. Locks land in the twin and each level goes
+  up with `UpdateSurface` as it's unlocked, so the driver never waits on the
+  GPU mid-stream. The twin goes half a second after the last level.
+- `ShaderCache`: same bytecode, same shader object, no recompile. New ones go
+  into `shader-cache.bin` and next launch they're made during the boot
+  screens.
+- `PerFrameRewrites`: one-level dynamic textures the render thread locks whole
+  every frame get `D3DLOCK_DISCARD`, so they don't wait on last frame's copy.
+- `FramePacing`: the limiter at `0x6C3040` waits for the next 59.94Hz step
+  after the elapsed time rounded up, so a 17ms frame is held to 33ms. A late
+  frame rounds down instead and goes out right away, with the leftover carried
+  into the next. The game clock still moves in whole ticks, so nothing timed
+  off it changes.
+- `GpuOverlap`: the limiter's two calls to the game's GPU wait (`0x696090`, a
+  spin on an event query until the GPU's idle) wait on the previous frame's
+  query instead. One frame of overlap, never more.
+
+With Savior's Patch in, each fix whose counterpart there is on (`StagingUpload`,
+`DiscardFix`, `ShaderThrottle`, `UnlockFramerate`, `GpuSyncSkip`) stands aside
+and says so in `lr-engine-fixes.log`. The limiter fixes check their bytes
+against the Steam `LRFF13.exe` first; the texture and shader fixes are plain
+D3D9.
 
 ## Audio Fix (XIII-2)
 

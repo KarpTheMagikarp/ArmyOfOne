@@ -161,6 +161,7 @@ def test_the_dlls_the_patcher_puts_in_read_the_way_novafix_reads_them():
     assert said == {"ff13-code-patches/01_ff13_code_patches.asi": "Nova Chrysalia Code Patches",
                     "ff13-dinput8-shim/dinput8.dll": "FFXIII 4GB Compatibility",
                     "ff13-exe-redirect/00_ff13_exe_redirect.asi": "",
+                    "lr-engine-fixes/lr_engine_fixes.asi": "LR Engine Fixes",
                     "lr-mouse/lr_mouse.asi": "LR Mouse Support",
                     "xiii-save-anywhere/xiii_save_anywhere.asi": "XIII Save Anywhere",
                     "xiii2-audio/xiii2_audio.asi": "XIII-2 Audio Fix",
