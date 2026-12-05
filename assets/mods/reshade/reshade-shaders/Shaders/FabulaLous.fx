@@ -600,10 +600,12 @@ float4 FabulaCellPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 float4 FabulaReadPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
 {
 	// the veil as XIII-2 reads it, a harmonic mean leaning on the darker cells; the
-	// brightest cell, which is how much room the frame has under white; and the mean
+	// brightest cell, which is how much room the frame has under white; the mean; and
+	// how much of the frame is plain black
 	float top = 0.0;
 	float mean = 0.0;
 	float sum = 0.0;
+	float black = 0.0;
 	[loop] for (int y = 0; y < 18; y++)
 	{
 		[loop] for (int x = 0; x < 32; x++)
@@ -612,9 +614,10 @@ float4 FabulaReadPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 			top = max(top, c.r);
 			mean += c.r;
 			sum += 1.0 / (c.g + 0.05);
+			black += step(c.r, 0.02);
 		}
 	}
-	return float4(saturate(576.0 / sum - 0.05), top, mean / 576.0, 0.0);
+	return float4(saturate(576.0 / sum - 0.05), top, mean / 576.0, black / 576.0);
 }
 
 float4 FabulaSettlePass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
@@ -674,6 +677,17 @@ float Flat()
 	float now = tex2Dlod(FabulaRead, float4(0.5, 0.5, 0.0, 0.0)).r;
 	float settled = tex2Dlod(FabulaSettled, float4(0.5, 0.5, 0.0, 0.0)).r;
 	return smoothstep(0.55, 0.75, max(now, settled));
+}
+
+// how far the frame is a black page with a few bright things on it: the save and
+// load menus, a fade through black. The dark look's glow is for lamps in a dark
+// place, but on a page that black it blooms a lit save portrait out past its own
+// box. Even a night sky or a cave is lit a little almost everywhere, so a frame
+// only gets here with near half its cells at true black. This frame's read alone,
+// since the menus hold still and the settle pass only eases the other three
+float Blackout()
+{
+	return smoothstep(0.35, 0.55, tex2Dlod(FabulaRead, float4(0.5, 0.5, 0.0, 0.0)).a);
 }
 #endif
 
@@ -820,7 +834,7 @@ float3 FabulaShowPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 	float blank = Flat();
 	// a lamp in the dark glows; a lit LR frame would only wash out. The settled
 	// mean is slow to climb, so a fade into a white screen leans on Flat to stop it
-	float glow = lerp(DarkGlow, Glow, look) * (1.0 - smoothstep(0.3, 0.55, steady.b)) * (1.0 - blank);
+	float glow = lerp(DarkGlow, Glow, look) * (1.0 - smoothstep(0.3, 0.55, steady.b)) * (1.0 - blank) * (1.0 - Blackout());
 	float3 light = lerp(tex2D(FabulaGlow, texcoord).rgb, tex2D(FabulaWide, texcoord).rgb, Bloom);
 
 	if (Filmic)
