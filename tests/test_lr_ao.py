@@ -145,3 +145,10 @@ def test_the_addon_is_32_bit_and_brings_no_d3d9_of_its_own():
     imports = {line.split(":", 1)[1].strip().lower() for line in dump.splitlines() if "DLL Name:" in line}
     # user32 for the F10 key; d3dcompiler is loaded by name at startup, never imported
     assert imports <= {"kernel32.dll", "msvcrt.dll", "user32.dll"}
+
+
+def test_the_shipped_addon_is_built_from_this_source():
+    """the shader rides inside the .asi as source, so a stale build shows up as a stale shader"""
+    data = (ASSETS / "lr_ao.asi").read_bytes()
+    assert SHADER.read_text(encoding="utf-8").encode() in data
+    assert b"SaviorsPatch.ini" in data

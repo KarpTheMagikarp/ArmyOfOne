@@ -113,6 +113,27 @@ void LoadSettings(bool force) {
         s.enabled, s.strength, s.radius, s.angle, s.litProtect, s.litStart, s.litEnd, s.nearStart, s.nearEnd, s.fov, s.fadeStart, s.fadeEnd, s.sky, s.debug, s.toggleKey);
 }
 
+// a dinput8.dll beside the exe is only Savior's if it names its own ini: LayeredFS
+// and ASI loaders are dinput8.dll too, and LR imports the system one regardless
+bool IsSaviors(const std::wstring& dll) {
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, dll.c_str(), L"rb") != 0 || !f) return false;
+    static const char kName[] = "SaviorsPatch.ini";
+    const size_t n = sizeof kName - 1;
+    char buf[65536 + n];
+    size_t kept = 0, got;
+    bool found = false;
+    while (!found && (got = fread(buf + kept, 1, sizeof buf - kept, f)) > 0) {
+        size_t have = kept + got;
+        for (size_t i = 0; i + n <= have && !found; i++) found = memcmp(buf + i, kName, n) == 0;
+        // the tail carries over so a name split across two reads still matches
+        kept = have < n - 1 ? have : n - 1;
+        memmove(buf, buf + have - kept, kept);
+    }
+    fclose(f);
+    return found;
+}
+
 // Savior's ini has no sections worth trusting across versions, so just look for
 // the key anywhere. Only counts if the dinput8 that got loaded is the one beside
 // the exe: LR imports the system one itself, and removing Savior's leaves its ini
@@ -123,7 +144,8 @@ bool SaviorsAoOn() {
     root.resize(root.find_last_of(L"\\/"));
     HMODULE di = GetModuleHandleW(L"dinput8.dll");
     wchar_t from[MAX_PATH]{};
-    if (!di || !GetModuleFileNameW(di, from, MAX_PATH) || _wcsicmp(from, (root + L"\\dinput8.dll").c_str()) != 0)
+    if (!di || !GetModuleFileNameW(di, from, MAX_PATH) || _wcsicmp(from, (root + L"\\dinput8.dll").c_str()) != 0 ||
+        !IsSaviors(from))
         return false;
     FILE* file = nullptr;
     if (_wfopen_s(&file, (root + L"\\SaviorsPatch.ini").c_str(), L"r") != 0 || !file) return false;

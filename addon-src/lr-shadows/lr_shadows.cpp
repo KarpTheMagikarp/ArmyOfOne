@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -81,10 +82,16 @@ HRESULT WINAPI HkCreateTex(IDirect3DDevice9* d, UINT w, UINT h, UINT lv, DWORD u
         return oCreateTex(d, w, h, lv, use, f, p, out, sh);
     }
     IDirect3DSurface9* s = nullptr;
-    if (SUCCEEDED((*out)->GetSurfaceLevel(0, &s)) && s) {
-        DWORD mark = 1;
-        s->SetPrivateData(kScaledMark, &mark, sizeof(mark), 0);
-        s->Release();
+    DWORD mark = 1;
+    bool marked = SUCCEEDED((*out)->GetSurfaceLevel(0, &s)) && s &&
+                  SUCCEEDED(s->SetPrivateData(kScaledMark, &mark, sizeof(mark), 0));
+    if (s) s->Release();
+    // big but unmarked, nothing would scale its viewport and only its corner gets drawn
+    if (!marked) {
+        (*out)->Release();
+        *out = nullptr;
+        Log("couldn't mark a %ux%u shadow map, keeping %ux%u", w * g_scale, h * g_scale, w, h);
+        return oCreateTex(d, w, h, lv, use, f, p, out, sh);
     }
     Log("shadow map %ux%u -> %ux%u", w, h, w * g_scale, h * g_scale);
     return hr;
@@ -184,28 +191,48 @@ ClearFn oClear;
 HRESULT WINAPI HkClear(IDirect3DDevice9* d, DWORD n, const D3DRECT* r, DWORD f, D3DCOLOR c, float z, DWORD s) {
     FixViewport(d);
     UINT w = 0, h = 0;
-    if (n && r && n <= 16 && OnScaled(d, &w, &h)) {
-        D3DRECT big[16];
-        for (DWORD i = 0; i < n; i++)
-            big[i] = {r[i].x1 * g_scale, r[i].y1 * g_scale, r[i].x2 * g_scale, r[i].y2 * g_scale};
-        return oClear(d, n, big, f, c, z, s);
+    if (n && r && OnScaled(d, &w, &h)) {
+        std::vector<D3DRECT> big(r, r + n);
+        for (auto& b : big) b = {b.x1 * g_scale, b.y1 * g_scale, b.x2 * g_scale, b.y2 * g_scale};
+        return oClear(d, n, big.data(), f, c, z, s);
     }
     return oClear(d, n, r, f, c, z, s);
 }
 
-// Savior's Patch (a dinput8.dll beside the exe with SaviorsPatch.ini next to it)
-// has its own ShadowMapRes. Two mods resizing the same maps is how one of them
-// ends up drawing into a corner, so unless it's left at the game's 1024 the map
-// size is its call. Its ini has no sections, so it's read as plain lines, and a
-// missing key counts as it resizing
+// a dinput8.dll beside the exe is only Savior's if it names its own ini: LayeredFS
+// and ASI loaders are dinput8.dll too, and LR imports the system one regardless
+bool IsSaviors(const std::wstring& dll) {
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, dll.c_str(), L"rb") != 0 || !f) return false;
+    static const char kName[] = "SaviorsPatch.ini";
+    const size_t n = sizeof kName - 1;
+    char buf[65536 + n];
+    size_t kept = 0, got;
+    bool found = false;
+    while (!found && (got = fread(buf + kept, 1, sizeof buf - kept, f)) > 0) {
+        size_t have = kept + got;
+        for (size_t i = 0; i + n <= have && !found; i++) found = memcmp(buf + i, kName, n) == 0;
+        // the tail carries over so a name split across two reads still matches
+        kept = have < n - 1 ? have : n - 1;
+        memmove(buf, buf + have - kept, kept);
+    }
+    fclose(f);
+    return found;
+}
+
+// Savior's Patch has its own ShadowMapRes. Two mods resizing the same maps is how
+// one of them ends up drawing into a corner, so unless it's left at the game's
+// 1024 the map size is its call. Its ini has no sections, so it's read as plain
+// lines, and a missing key or a missing ini counts as it resizing: it fills in
+// its own defaults on first boot
 bool SaviorsHasMaps() {
     wchar_t exe[MAX_PATH]{};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     std::wstring dir = exe;
     dir.resize(dir.find_last_of(L"\\/"));
-    if (GetFileAttributesW((dir + L"\\dinput8.dll").c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+    if (!IsSaviors(dir + L"\\dinput8.dll")) return false;
     FILE* f = nullptr;
-    if (_wfopen_s(&f, (dir + L"\\SaviorsPatch.ini").c_str(), L"r") != 0 || !f) return false;
+    if (_wfopen_s(&f, (dir + L"\\SaviorsPatch.ini").c_str(), L"r") != 0 || !f) return true;
     bool resizes = true;
     char line[256];
     while (fgets(line, sizeof line, f))
@@ -217,6 +244,30 @@ bool SaviorsHasMaps() {
     return resizes;
 }
 
+// every map gets made at the new size on its own, so one failing while the rest
+// don't would leave a big cascade over a small depth, which can't draw. Trying
+// the biggest of each kind first, and backing off a size, makes that a lot less
+// likely; the per-texture fallback in HkCreateTex is still there behind it
+int FitScale(IDirect3DDevice9* dev, int scale) {
+    D3DCAPS9 caps{};
+    dev->GetDeviceCaps(&caps);
+    for (; scale > 1; scale /= 2) {
+        UINT w = 1024 * scale, h = 2048 * scale;
+        if (caps.MaxTextureWidth && (w > caps.MaxTextureWidth || h > caps.MaxTextureHeight)) continue;
+        IDirect3DTexture9* atlas = nullptr;
+        IDirect3DTexture9* depth = nullptr;
+        bool fits = SUCCEEDED(dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R32F, D3DPOOL_DEFAULT,
+                                                 &atlas, nullptr)) &&
+                    SUCCEEDED(dev->CreateTexture(w, w, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_D24S8, D3DPOOL_DEFAULT,
+                                                 &depth, nullptr));
+        if (atlas) atlas->Release();
+        if (depth) depth->Release();
+        if (fits) return scale;
+        Log("maps at %u don't fit on this card, trying smaller", w);
+    }
+    return 1;
+}
+
 void SetupDevice(IDirect3DDevice9* dev) {
     if (g_deviceDone) return;
     g_deviceDone = true;
@@ -226,6 +277,8 @@ void SetupDevice(IDirect3DDevice9* dev) {
         Log("Savior's Patch sets its own shadow map size, so ours stays out of it");
         return;
     }
+    scale = FitScale(dev, scale);
+    if (scale == 1) return;
     void** vt = *(void***)dev;
     bool ok = Hook(vt[23], (void*)HkCreateTex, &oCreateTex, "CreateTexture") &&
               Hook(vt[34], (void*)HkStretch, &oStretch, "StretchRect") &&

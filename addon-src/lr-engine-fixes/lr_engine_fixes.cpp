@@ -697,17 +697,38 @@ HRESULT WINAPI HkCreate9Ex(UINT sdk, IDirect3D9Ex** out) {
     return hr;
 }
 
-// Savior's Patch is a dinput8.dll beside the exe with SaviorsPatch.ini next to it.
-// Whatever it has on in the same spots is left to it: two mods redoing the same
-// texture upload is how a crash happens. A key it doesn't write counts as on
+// a dinput8.dll beside the exe is only Savior's if it names its own ini: LayeredFS
+// and ASI loaders are dinput8.dll too, and LR imports the system one regardless
+bool IsSaviors(const std::wstring& dll) {
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, dll.c_str(), L"rb") != 0 || !f) return false;
+    static const char kName[] = "SaviorsPatch.ini";
+    const size_t n = sizeof kName - 1;
+    char buf[65536 + n];
+    size_t kept = 0, got;
+    bool found = false;
+    while (!found && (got = fread(buf + kept, 1, sizeof buf - kept, f)) > 0) {
+        size_t have = kept + got;
+        for (size_t i = 0; i + n <= have && !found; i++) found = memcmp(buf + i, kName, n) == 0;
+        // the tail carries over so a name split across two reads still matches
+        kept = have < n - 1 ? have : n - 1;
+        memmove(buf, buf + have - kept, kept);
+    }
+    fclose(f);
+    return found;
+}
+
+// Whatever Savior's Patch has on in the same spots is left to it: two mods redoing
+// the same texture upload is how a crash happens. A key it doesn't write counts as
+// on, and so does every key when its ini isn't there yet, since it fills in its own
+// defaults on first boot
 void StandAsideForSaviors() {
     wchar_t exe[MAX_PATH]{};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     std::wstring dir = exe;
     dir.resize(dir.find_last_of(L"\\/"));
-    if (GetFileAttributesW((dir + L"\\dinput8.dll").c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    if (!IsSaviors(dir + L"\\dinput8.dll")) return;
     std::wstring ini = dir + L"\\SaviorsPatch.ini";
-    if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     // its ini has no sections, which the profile API can't read, so it's plain key=value lines
     auto on = [&](const char* key) {
         char value = 0;
