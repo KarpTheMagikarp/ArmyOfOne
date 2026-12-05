@@ -17,6 +17,8 @@
 | XIII-2 | Console Content Patch | Worth getting; its `.bat` is read, not run, and the 1.0 costumes decoded from its xdelta patches |
 | LR | Mouse Support | NovaFix add-on, see below |
 | LR | LR Engine Fixes | NovaFix add-on, see below |
+| LR | Sharper Shadows (optional) | NovaFix add-on, see below |
+| LR | Ambient Occlusion (optional) | NovaFix add-on, see below |
 | LR | Savior's Patch | Worth getting, for a frame rate unlock past 60 and its graphics options; `dinput8.dll` beside `LRFF13.exe`, settings in the drawer |
 | LR | DLC Restoration | Worth getting; Surihix's two patchers' `PatchData.bin` read and applied in both voice sets ([file-mods.md](file-mods.md)) |
 
@@ -161,6 +163,32 @@ With Savior's Patch in, each fix whose counterpart there is on (`StagingUpload`,
 and says so in `lr-engine-fixes.log`. The limiter fixes check their bytes
 against the Steam `LRFF13.exe` first; the texture and shader fixes are plain
 D3D9.
+
+## Sharper Shadows (LR)
+
+A NovaFix add-on, `addon-src/lr-shadows`. The game draws its sun shadows into
+two 1024 R32F cascades and copies them into one 1024x2048 atlas with explicit
+rects. The add-on makes them `MapSize` (2048 by default, 4096 for big cards)
+and scales everything that assumes 1024 to match: the atlas `StretchRect`
+rects, the viewport and scissor the game sets on the maps, and their `Clear`
+rects. The game's own filter, split and fit are untouched. A soft PCSS filter,
+a wider split and the game's unused stable fit were all tried in game and
+dropped; the game's own look on bigger maps beat all three. With Savior's
+Patch in, the map size is left to its `ShadowMapRes` unless that's 1024.
+`addons\lr-shadows\lr-shadows.ini`, read at startup.
+
+## Ambient Occlusion (LR)
+
+A NovaFix add-on, `addon-src/lr-ao`. Horizon-style AO at half resolution off
+the game's own linear depth, blurred depth-aware and upsampled, then multiplied
+into the lit opaque colour right before the game's first colour resolve after
+the depth, so fog, glow and the shader land on top of it. Lit surfaces are
+spared and it fades in past a few metres from the camera, so Lightning's own
+cloth stays clean. It finds the depth both ways LR hands it over: an MSAA
+resolve when Savior's forces plain D3D9, or the prepass render target under
+D3D9Ex. The shader ships as source and `d3dcompiler_47` builds it at startup.
+Stands down if Savior's own AO is on. `addons\lr-ao\lr-ao.ini`, read live;
+F10 flips it.
 
 ## Audio Fix (XIII-2)
 

@@ -52,6 +52,7 @@ tools/build_code_patches.sh        # applies Nova Chrysalia .nccp patches
 tools/build_lr_mouse.sh            # LR mouse support
 tools/build_lr_engine_fixes.sh     # LR engine fixes
 tools/build_lr_shadows.sh          # LR shadows
+tools/build_lr_ao.sh               # LR ambient occlusion
 tools/build_xiii_save_anywhere.sh  # XIII save anywhere
 tools/build_xiii2_audio.sh         # XIII-2 audio fix
 tools/build_addon.sh               # retired exe-redirect add-on

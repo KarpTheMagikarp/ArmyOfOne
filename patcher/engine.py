@@ -2126,6 +2126,7 @@ RUNTIME_LOGS = {
     # the shader file is a cache: rebuilt from nothing on the next run, and no use to anyone once the add-on's off
     "install_lr_engine_fixes": ("lr-engine-fixes.log", "shader-cache.bin"),
     "install_lr_shadows": ("lr-shadows.log",),
+    "install_lr_ao": ("lr-ao.log",),
     "install_save_anywhere": ("xiii-save-anywhere.log", "xiii-save-anywhere.log.1", "debug/pause-*.bin",
                               "pause-*.bin"),
     # ReShade's, beside its ini. 6.x makes the name up as it starts, so both
