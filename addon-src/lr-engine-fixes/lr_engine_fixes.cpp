@@ -170,19 +170,34 @@ HRESULT WINAPI HkCreateTex(IDirect3DDevice9* d, UINT w, UINT h, UINT lv, DWORD u
     return hr;
 }
 
+IDirect3DTexture9* MakeTwin(IDirect3DTexture9* tex, DWORD levels) {
+    D3DSURFACE_DESC desc{};
+    IDirect3DTexture9* twin = nullptr;
+    tex->GetLevelDesc(0, &desc);
+    if (!g_device || FAILED(oCreateTex(g_device, desc.Width, desc.Height, levels, 0, desc.Format,
+                                       D3DPOOL_SYSTEMMEM, &twin, nullptr)))
+        return nullptr;
+    return twin;
+}
+
 HRESULT StagedLock(IDirect3DTexture9* tex, UINT lv, D3DLOCKED_RECT* lr, const RECT* r, DWORD flags, TwinState& st) {
+    // locked again after its twin went: a refill. A fresh twin starts all dirty, so
+    // only the levels this pass actually unlocks go up from it. It's made before
+    // taking the lock, since making one isn't quick and other threads wait on it
+    IDirect3DTexture9* fresh = nullptr;
+    if (IDirect3DTexture9* had = TwinOf(tex)) had->Release();
+    else if (!(fresh = MakeTwin(tex, st.levels))) return D3DERR_INVALIDCALL;
+
     // the twin and the open bit go together under the retire lock, so a retire on
     // another thread can't free the twin between finding it and the game writing to it
     EnterCriticalSection(&g_retireLock);
     StateOf(tex, &st);
     IDirect3DTexture9* twin = TwinOf(tex);
     if (!twin) {
-        // locked again after its twin went: a refill. A fresh twin starts all
-        // dirty, so only the levels this pass actually unlocks go up from it
-        D3DSURFACE_DESC desc{};
-        tex->GetLevelDesc(0, &desc);
-        if (!g_device || FAILED(oCreateTex(g_device, desc.Width, desc.Height, st.levels, 0, desc.Format,
-                                           D3DPOOL_SYSTEMMEM, &twin, nullptr))) {
+        // retired since the look above, rare enough to make one here
+        twin = fresh ? fresh : MakeTwin(tex, st.levels);
+        fresh = nullptr;
+        if (!twin) {
             LeaveCriticalSection(&g_retireLock);
             return D3DERR_INVALIDCALL;
         }
@@ -196,11 +211,22 @@ HRESULT StagedLock(IDirect3DTexture9* tex, UINT lv, D3DLOCKED_RECT* lr, const RE
         st.rectLevel = ~0u;
     }
     st.touched = g_frame.load();
+    bool wasOpen = st.open & (1u << lv);
     st.open |= 1u << lv;
     tex->SetPrivateData(kTwinState, &st, sizeof(st), 0);
     LeaveCriticalSection(&g_retireLock);
+    // another thread got its refill in first
+    if (fresh) fresh->Release();
     // the twin's system memory, nothing to discard or wait on
     HRESULT hr = oTexLock(twin, lv, lr, r, flags & ~(D3DLOCK_DISCARD | D3DLOCK_NOOVERWRITE | D3DLOCK_DONOTWAIT));
+    if (FAILED(hr) && !wasOpen) {
+        // no unlock is coming for a lock that didn't take, so its bit can't stay
+        EnterCriticalSection(&g_retireLock);
+        StateOf(tex, &st);
+        st.open &= ~(1u << lv);
+        tex->SetPrivateData(kTwinState, &st, sizeof(st), 0);
+        LeaveCriticalSection(&g_retireLock);
+    }
     twin->Release();
     return hr;
 }
@@ -210,9 +236,6 @@ void QueueRetire(IDirect3DTexture9* tex);
 HRESULT StagedUnlock(IDirect3DTexture9* tex, UINT lv, TwinState& st) {
     IDirect3DTexture9* twin = TwinOf(tex);
     if (!twin) return D3DERR_INVALIDCALL;
-    EnterCriticalSection(&g_retireLock);
-    StateOf(tex, &st);
-    LeaveCriticalSection(&g_retireLock);
     HRESULT hr = oTexUnlock(twin, lv);
     IDirect3DSurface9* from = nullptr;
     IDirect3DSurface9* to = nullptr;
@@ -242,12 +265,22 @@ HRESULT StagedUnlock(IDirect3DTexture9* tex, UINT lv, TwinState& st) {
     return hr;
 }
 
+// dropped from the texture under the lock, so no lock can find it after, but
+// destroyed after, since tearing down a big twin isn't something to hold others up for
+void FreeTwin(IDirect3DTexture9* tex) {
+    IDirect3DTexture9* twin = TwinOf(tex);
+    tex->FreePrivateData(kTwin);
+    LeaveCriticalSection(&g_retireLock);
+    if (twin) twin->Release();
+    EnterCriticalSection(&g_retireLock);
+}
+
 void QueueRetire(IDirect3DTexture9* tex) {
     if (!g_frameTicks) {
         // nothing's counting frames, so no waiting either, but still never under an open lock
         EnterCriticalSection(&g_retireLock);
         TwinState st{};
-        if (StateOf(tex, &st) && !st.open) tex->FreePrivateData(kTwin);
+        if (StateOf(tex, &st) && !st.open) FreeTwin(tex);
         LeaveCriticalSection(&g_retireLock);
         return;
     }
@@ -273,7 +306,7 @@ void RetireDue(bool all) {
         // touched since it was queued means a refill's in flight, and it'll queue itself
         // again. Checked and freed under the lock StagedLock marks a level open under
         EnterCriticalSection(&g_retireLock);
-        if (StateOf(r.tex, &st) && st.touched <= r.frame && !st.open) r.tex->FreePrivateData(kTwin);
+        if (StateOf(r.tex, &st) && st.touched <= r.frame && !st.open) FreeTwin(r.tex);
         LeaveCriticalSection(&g_retireLock);
         r.tex->Release();
     }
@@ -355,21 +388,30 @@ constexpr DWORD kMaxShaderDwords = 1u << 20;
 // FNV-1a over the whole token stream, never reading past limit. From shader model 2
 // on, an instruction token says how many operand tokens follow it, and a comment
 // says how long it is, so a constant or a comment that happens to read as the end
-// token gets stepped over instead of cutting the shader short. Older shaders don't
-// size their instructions, so those stop at the first end token as before
+// token gets stepped over instead of cutting the shader short. Older shaders only
+// size their comments and def (opcode 0x51, always five more), and an operand has
+// its top bit set, so it's never mistaken for a comment. Length 0 means no end token
+// turned up, and that shader isn't one to cache
 unsigned long long HashCode(const DWORD* code, DWORD* length, DWORD limit = kMaxShaderDwords) {
     unsigned long long h = 1469598103934665603ull;
     bool sized = limit && ((code[0] >> 8) & 0xFF) >= 2;
+    bool ended = false;
     DWORD n = 0;
     while (n < limit) {
         DWORD token = code[n++];
         h = (h ^ token) * 1099511628211ull;
-        if (token == kShaderEnd) break;
+        if (token == kShaderEnd) {
+            ended = true;
+            break;
+        }
         if (n == 1) continue;   // the version token
-        DWORD skip = (token & 0xFFFF) == 0xFFFE ? (token >> 16) & 0x7FFF : sized ? (token >> 24) & 0xF : 0;
+        DWORD skip = (token & 0x8000FFFF) == 0xFFFE ? (token >> 16) & 0x7FFF
+                   : sized                          ? (token >> 24) & 0xF
+                   : (token & 0xFFFF) == 0x51       ? 5
+                                                    : 0;
         for (; skip && n < limit; skip--) h = (h ^ code[n++]) * 1099511628211ull;
     }
-    if (length) *length = n;
+    if (length) *length = ended ? n : 0;
     return h;
 }
 
@@ -389,6 +431,7 @@ HRESULT Cached(std::unordered_map<unsigned long long, IUnknown*>& cache, char ta
     if (!g_shaderCache || !code || !out) return create(d, code, out);
     DWORD n = 0;
     unsigned long long h = HashCode(code, &n);
+    if (!n) return create(d, code, out);
     EnterCriticalSection(&g_shaderLock);
     auto it = cache.find(h);
     if (it != cache.end()) {
@@ -438,7 +481,8 @@ void WarmShaders(IDirect3DDevice9* dev) {
         if (fread(code.data(), sizeof(DWORD), n, f) != n || code[n - 1] != kShaderEnd) break;
         DWORD length = 0;
         unsigned long long h = HashCode(code.data(), &length, n);
-        if (length != n) break;
+        // the record's whole, it's the shader in it that's off, so only that one's skipped
+        if (length != n) continue;
         auto& cache = tag == 'V' ? g_vsCache : g_psCache;
         if (cache.count(h)) continue;
         IUnknown* s = nullptr;
