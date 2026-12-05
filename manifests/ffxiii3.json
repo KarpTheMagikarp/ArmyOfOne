@@ -177,14 +177,15 @@
       "nexus_mod_id": "36",
       "install_relative_path": ".",
       "default_enabled": false,
+      "retired": true,
       "ui_job_id": "saviors",
       "in_mods": true,
       "expects": [
         "dinput8.dll"
       ],
       "credit": "Savior's Patch by dendonflo (GPL-3.0)",
-      "player_note": "Extra options on top of LR Engine Fixes, like a frame rate unlock past 60. Its settings show up in Settings once it's in.",
-      "notes": "Worth getting, not Apply: it doesn't ship with the patcher any more. The page's download goes in through the Mods drawer like any loader mod, a dinput8.dll beside LRFF13.exe, and bridge.loader_mods() ties it back to this row by its name and that dll, which is all expects is for.\n\nin_mods is for what an earlier version's Apply put in: the record names the dll, so it's listed under Installed and Remove takes it off, its SaviorsPatch.log with it (RUNTIME_LOGS).\n\nthe stutter is LR Engine Fixes' job now (install_lr_engine_fixes), which stands aside for whichever of Savior's fixes are on in the same spots. what Savior's still adds is a frame rate unlock past 60 and its graphics options.\n\ndinput8.dll, so it doesn't fight NovaFix for d3d9.dll. its settings live in SaviorsPatch.ini, which the Settings drawer writes once the dll beside the exe is this one (novafix_config.owner_in). the rows are SAVIORS_SETTINGS, read off g_toggles and g_numerics in the mod's 08_config_persist.c. ambient occlusion is left out on purpose (28 keys, a look rather than a fix) and so is VSync, which NovaFix forces immediate for LR at device creation and reset, and NovaFix touches the present parameters last."
+      "player_note": "Not offered any more: LR Engine Fixes does its job. An install from an earlier version still shows in Mods, where Remove takes it off.",
+      "notes": "not offered: no Worth getting row, since LR Engine Fixes (install_lr_engine_fixes) is our own required fix for the same stutter, and pointing players at another mod for it sends them away from the patcher. the row stays so bridge.loader_mods() can still tie a dinput8.dll an earlier version put in back to it, by its name and that dll, which is all expects is for, and Remove takes it off whole.\n\nin_mods is for what an earlier version's Apply put in: the record names the dll, so it's listed under Installed and Remove takes it off, its SaviorsPatch.log with it (RUNTIME_LOGS).\n\nif someone adds it themselves, LR Engine Fixes, the shadows and the AO each stand aside wherever it's on in the same spot.\n\ndinput8.dll, so it doesn't fight NovaFix for d3d9.dll. its settings live in SaviorsPatch.ini, which the Settings drawer writes once the dll beside the exe is this one (novafix_config.owner_in). the rows are SAVIORS_SETTINGS, read off g_toggles and g_numerics in the mod's 08_config_persist.c. ambient occlusion is left out on purpose (28 keys, a look rather than a fix) and so is VSync, which NovaFix forces immediate for LR at device creation and reset, and NovaFix touches the present parameters last."
     },
     {
       "id": "restore_outerworld_addons",

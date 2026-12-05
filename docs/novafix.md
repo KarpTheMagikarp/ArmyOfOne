@@ -63,7 +63,8 @@ and the drawer says so.
 ### Graphics Preset
 
 Low, Medium and High set shadows, anti-aliasing and filtering together
-(NovaFix's keys on XIII and XIII-2, Savior's Patch's on LR). Auto picks one from
+(NovaFix's keys on XIII and XIII-2, and Savior's Patch's on LR when someone's
+added it by hand). Auto picks one from
 the largest GPU's memory in the registry and the desktop width
 (`patcher/hardware.py`). Editing any row under it reads Custom. The preset
 isn't an ini key; Auto is remembered in `.patcher-undo\graphics-preset.json`.

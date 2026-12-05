@@ -215,14 +215,6 @@
           "info": "Fabula-Lous Shader, a ReShade preset I made for this patcher: smoother edges, sharper detail, and a little more contrast and color. Press Home in game for ReShade's menu. To uninstall it, use Remove in Mods; unticking leaves it in."
         },
         {
-          "id": "saviors",
-          "name": "Savior's Patch",
-          "help": "Extra options on top of LR Engine Fixes, like a frame rate unlock past 60. You can tune it in Settings once it's in.",
-          "kind": "extra",
-          "page": "https://www.nexusmods.com/lightningreturnsfinalfantasy13/mods/36?tab=files",
-          "get": "Press Download on the main file. It's picked up from there."
-        },
-        {
           "id": "dlcrestore",
           "name": "DLC Restoration",
           "help": "Adds Aerith's garb, and unlocks the Siegfried garb and Outerworld adornments the Steam version leaves locked.",

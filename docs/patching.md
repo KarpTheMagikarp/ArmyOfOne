@@ -19,7 +19,7 @@
 | LR | LR Engine Fixes | NovaFix add-on, see below |
 | LR | Sharper Shadows (optional) | NovaFix add-on, see below |
 | LR | Ambient Occlusion (optional) | NovaFix add-on, see below |
-| LR | Savior's Patch | Worth getting, for a frame rate unlock past 60 and its graphics options; `dinput8.dll` beside `LRFF13.exe`, settings in the drawer |
+| LR | Savior's Patch | Not offered, LR Engine Fixes does its job. An earlier version's install still shows in Mods so Remove takes it off; added by hand, its rows show in the drawer and our add-ons stand aside for it |
 | LR | DLC Restoration | Worth getting; Surihix's two patchers' `PatchData.bin` read and applied in both voice sets ([file-mods.md](file-mods.md)) |
 
 ## Is it applied?
