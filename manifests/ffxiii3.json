@@ -145,7 +145,7 @@
         {
           "source": "assets/mods/lr-ao/lr_ao.asi",
           "target": "lr_ao.asi",
-          "sha256": "dda858ca220e705cce7b034fd2ad88f5570a66c2db570cad73881ff21ec970b6"
+          "sha256": "897cef04384bc5c6ab580632c85894977e201220af107df5f20d2996405ad0da"
         },
         {
           "source": "assets/mods/lr-ao/lr-ao.ini",

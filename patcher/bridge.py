@@ -2266,7 +2266,8 @@ class UiBridge:
                                       exe.parent if exe is not None else None)
         except OSError:
             return []
-        # a Worth getting row's mod as it went in, so that row can say it's in:
+        # a Worth getting row's mod as it went in, so that row can say it's in, or
+        # a retired one's, so an earlier install is still found and comes off:
         # named for it, or under the name Nexus gives its download, with the dll
         # its entry expects still beside the exe. Letters and digits only, since
         # Savior's Patch comes down as SaviorsPatch half the time.

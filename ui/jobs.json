@@ -165,7 +165,7 @@
         {
           "id": "lrfix",
           "name": "NovaFix",
-          "help": "Fixes the PC port's bugs and unlocks frame rate, VSync and graphics options.",
+          "help": "Fixes the PC port's bugs, its input handling and its VSync cap.",
           "kind": "required",
           "why": "Takes the renderer off its hardcoded VSync cap and fixes the port's input handling."
         },
@@ -204,7 +204,7 @@
           "kind": "optional",
           "default": true,
           "help": "Soft contact shadows in corners, under ledges and where things meet the ground.",
-          "why": "Lightning Returns shipped without ambient occlusion, so everything looks pasted onto the ground. This adds it inside the game's own lighting, before the fog and the shader, and keeps Lightning herself clean."
+          "why": "Lightning Returns has no ambient occlusion of its own, so everything looks pasted onto the ground. This draws it in before the game's fog and glow, and keeps Lightning herself clean."
         },
         {
           "id": "reshade",

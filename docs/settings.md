@@ -59,7 +59,8 @@ window back (see [patching.md](patching.md)).
 
 ## Left out on purpose
 
-- Ambient occlusion on LR: 28 of Savior's Patch's keys, and a look, not a fix.
+- Savior's Patch's ambient occlusion on LR (28 keys): our own AO add-on does it,
+  see [patching.md](patching.md).
 - VSync on LR: NovaFix forces `D3DPRESENT_INTERVAL_IMMEDIATE` at device
   creation and reset, so the toggle would be overridden every frame.
 - Off for Anti-Aliasing on XIII and XIII-2: NovaFix clamps `MSAA` into

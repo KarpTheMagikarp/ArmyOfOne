@@ -20,15 +20,15 @@ wants to come back without the hassle. Enjoy!
 ## What you get
 
 - The essential fixes, already picked for you, so you get smoother frame
-  pacing, proper graphics options and the memory fix the games need, for XIII,
-  XIII-2 and Lightning Returns.
+  pacing and the memory fix the games need for XIII, XIII-2 and Lightning
+  Returns, plus proper graphics options on XIII and XIII-2.
 - HD texture packs installed for you, just drop the FF XIII HD Project or
   FF XIII-2 HD onto the window and pick what you want. No command prompts, and
   it backs everything up first.
 - Mouse support for Lightning Returns, since it shipped without any, plus my own
   engine fixes for its stutter, so busy towns stop dropping to 30 FPS.
-- Sharper shadows and ambient occlusion for Lightning Returns, added inside the
-  game's own lighting, so it keeps its look and just stops looking flat.
+- Sharper shadows and ambient occlusion for Lightning Returns, drawn in before
+  the game's fog and glow, so it keeps its look and just stops looking flat.
 - Save Anywhere for XIII if you want it, so you can save from the pause menu
   while you're exploring and load right back where you were standing.
 - Fixed audio for XIII-2, plus an optional visual preset I made for all three

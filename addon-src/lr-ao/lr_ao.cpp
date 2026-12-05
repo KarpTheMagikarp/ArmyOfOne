@@ -114,13 +114,17 @@ void LoadSettings(bool force) {
 }
 
 // Savior's ini has no sections worth trusting across versions, so just look for
-// the key anywhere. Only counts if its dinput8 is actually what got loaded
+// the key anywhere. Only counts if the dinput8 that got loaded is the one beside
+// the exe: LR imports the system one itself, and removing Savior's leaves its ini
 bool SaviorsAoOn() {
     wchar_t exe[MAX_PATH]{};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     std::wstring root = exe;
     root.resize(root.find_last_of(L"\\/"));
-    if (!GetModuleHandleW(L"dinput8.dll")) return false;
+    HMODULE di = GetModuleHandleW(L"dinput8.dll");
+    wchar_t from[MAX_PATH]{};
+    if (!di || !GetModuleFileNameW(di, from, MAX_PATH) || _wcsicmp(from, (root + L"\\dinput8.dll").c_str()) != 0)
+        return false;
     FILE* file = nullptr;
     if (_wfopen_s(&file, (root + L"\\SaviorsPatch.ini").c_str(), L"r") != 0 || !file) return false;
     char line[256];
