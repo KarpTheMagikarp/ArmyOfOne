@@ -300,9 +300,10 @@ void SetupDevice(IDirect3DDevice9* dev) {
               Hook(vt[83], (void*)HkDrawUp, &oDrawUp, "DrawPrimitiveUP") &&
               Hook(vt[43], (void*)HkClear, &oClear, "Clear");
     if (!ok) {
-        // a scaled map without the scaled copy rects would cut the far cascade off,
-        // and g_scale is still 1 here, so nothing's been made big yet
-        MH_DisableHook(MH_ALL_HOOKS);
+        // a scaled map without the scaled copy rects would cut the far cascade off.
+        // g_scale staying 1 is enough to stand down: every hook here passes straight
+        // through at 1. Disabling them would also unpick whatever another add-on had
+        // hooked on top of ours
         Log("couldn't hook the device, shadows are the game's");
         return;
     }

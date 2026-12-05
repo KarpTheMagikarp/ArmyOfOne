@@ -115,6 +115,7 @@ DEFINE_GUID(kTwinState, 0x182c4217, 0xc221, 0x48e9, 0x8e, 0xdb, 0xce, 0xd1, 0xf3
 
 struct TwinState {
     DWORD done;         // a bit per level that's gone up at least once
+    DWORD open;         // a bit per level that's locked right now, so its twin can't go
     DWORD levels;
     DWORD rectLevel;    // the level a rect lock is open on, or ~0
     RECT rect;
@@ -163,13 +164,17 @@ HRESULT WINAPI HkCreateTex(IDirect3DDevice9* d, UINT w, UINT h, UINT lv, DWORD u
     // with D3DSPD_IUNKNOWN the data is the interface pointer itself, not its address
     (*out)->SetPrivateData(kTwin, twin, sizeof(IUnknown*), D3DSPD_IUNKNOWN);
     twin->Release();
-    TwinState st{0, levels, ~0u, {}, g_frame.load()};
+    TwinState st{0, 0, levels, ~0u, {}, g_frame.load()};
     (*out)->SetPrivateData(kTwinState, &st, sizeof(st), 0);
     g_staged++;
     return hr;
 }
 
 HRESULT StagedLock(IDirect3DTexture9* tex, UINT lv, D3DLOCKED_RECT* lr, const RECT* r, DWORD flags, TwinState& st) {
+    // the twin and the open bit go together under the retire lock, so a retire on
+    // another thread can't free the twin between finding it and the game writing to it
+    EnterCriticalSection(&g_retireLock);
+    StateOf(tex, &st);
     IDirect3DTexture9* twin = TwinOf(tex);
     if (!twin) {
         // locked again after its twin went: a refill. A fresh twin starts all
@@ -177,8 +182,10 @@ HRESULT StagedLock(IDirect3DTexture9* tex, UINT lv, D3DLOCKED_RECT* lr, const RE
         D3DSURFACE_DESC desc{};
         tex->GetLevelDesc(0, &desc);
         if (!g_device || FAILED(oCreateTex(g_device, desc.Width, desc.Height, st.levels, 0, desc.Format,
-                                           D3DPOOL_SYSTEMMEM, &twin, nullptr)))
+                                           D3DPOOL_SYSTEMMEM, &twin, nullptr))) {
+            LeaveCriticalSection(&g_retireLock);
             return D3DERR_INVALIDCALL;
+        }
         tex->SetPrivateData(kTwin, twin, sizeof(IUnknown*), D3DSPD_IUNKNOWN);
         g_refills++;
     }
@@ -189,7 +196,9 @@ HRESULT StagedLock(IDirect3DTexture9* tex, UINT lv, D3DLOCKED_RECT* lr, const RE
         st.rectLevel = ~0u;
     }
     st.touched = g_frame.load();
+    st.open |= 1u << lv;
     tex->SetPrivateData(kTwinState, &st, sizeof(st), 0);
+    LeaveCriticalSection(&g_retireLock);
     // the twin's system memory, nothing to discard or wait on
     HRESULT hr = oTexLock(twin, lv, lr, r, flags & ~(D3DLOCK_DISCARD | D3DLOCK_NOOVERWRITE | D3DLOCK_DONOTWAIT));
     twin->Release();
@@ -201,6 +210,9 @@ void QueueRetire(IDirect3DTexture9* tex);
 HRESULT StagedUnlock(IDirect3DTexture9* tex, UINT lv, TwinState& st) {
     IDirect3DTexture9* twin = TwinOf(tex);
     if (!twin) return D3DERR_INVALIDCALL;
+    EnterCriticalSection(&g_retireLock);
+    StateOf(tex, &st);
+    LeaveCriticalSection(&g_retireLock);
     HRESULT hr = oTexUnlock(twin, lv);
     IDirect3DSurface9* from = nullptr;
     IDirect3DSurface9* to = nullptr;
@@ -214,19 +226,29 @@ HRESULT StagedUnlock(IDirect3DTexture9* tex, UINT lv, TwinState& st) {
     }
     if (from) from->Release();
     if (to) to->Release();
+    EnterCriticalSection(&g_retireLock);
+    // fresh, since another level may have been locked or unlocked meanwhile
+    StateOf(tex, &st);
     if (st.rectLevel == lv) st.rectLevel = ~0u;
     st.done |= 1u << lv;
-    DWORD all = st.levels >= 32 ? ~0u : (1u << st.levels) - 1;
-    if ((st.done & all) == all) QueueRetire(tex);
+    st.open &= ~(1u << lv);
     tex->SetPrivateData(kTwinState, &st, sizeof(st), 0);
+    DWORD all = st.levels >= 32 ? ~0u : (1u << st.levels) - 1;
+    // a level still open on a refill keeps the twin; its own unlock queues it later
+    bool finished = (st.done & all) == all && !st.open;
+    LeaveCriticalSection(&g_retireLock);
+    if (finished) QueueRetire(tex);
     twin->Release();
     return hr;
 }
 
 void QueueRetire(IDirect3DTexture9* tex) {
     if (!g_frameTicks) {
-        // nothing's counting frames, so no waiting either
-        tex->FreePrivateData(kTwin);
+        // nothing's counting frames, so no waiting either, but still never under an open lock
+        EnterCriticalSection(&g_retireLock);
+        TwinState st{};
+        if (StateOf(tex, &st) && !st.open) tex->FreePrivateData(kTwin);
+        LeaveCriticalSection(&g_retireLock);
         return;
     }
     tex->AddRef();
@@ -248,8 +270,11 @@ void RetireDue(bool all) {
     LeaveCriticalSection(&g_retireLock);
     for (auto& r : due) {
         TwinState st{};
-        // touched since it was queued means a refill's in flight, and it'll queue itself again
-        if (StateOf(r.tex, &st) && st.touched <= r.frame) r.tex->FreePrivateData(kTwin);
+        // touched since it was queued means a refill's in flight, and it'll queue itself
+        // again. Checked and freed under the lock StagedLock marks a level open under
+        EnterCriticalSection(&g_retireLock);
+        if (StateOf(r.tex, &st) && st.touched <= r.frame && !st.open) r.tex->FreePrivateData(kTwin);
+        LeaveCriticalSection(&g_retireLock);
         r.tex->Release();
     }
 }
@@ -327,15 +352,22 @@ std::atomic<long> g_shaderHits{0}, g_shaderNew{0};
 constexpr DWORD kShaderEnd = 0x0000FFFF;   // D3DSIO_END
 constexpr DWORD kMaxShaderDwords = 1u << 20;
 
-// FNV-1a over the whole token stream. Bytecode can't be longer than the game made it,
-// but a runaway read on garbage would be, so it's capped
-unsigned long long HashCode(const DWORD* code, DWORD* length) {
+// FNV-1a over the whole token stream, never reading past limit. From shader model 2
+// on, an instruction token says how many operand tokens follow it, and a comment
+// says how long it is, so a constant or a comment that happens to read as the end
+// token gets stepped over instead of cutting the shader short. Older shaders don't
+// size their instructions, so those stop at the first end token as before
+unsigned long long HashCode(const DWORD* code, DWORD* length, DWORD limit = kMaxShaderDwords) {
     unsigned long long h = 1469598103934665603ull;
+    bool sized = limit && ((code[0] >> 8) & 0xFF) >= 2;
     DWORD n = 0;
-    while (n < kMaxShaderDwords) {
+    while (n < limit) {
         DWORD token = code[n++];
         h = (h ^ token) * 1099511628211ull;
         if (token == kShaderEnd) break;
+        if (n == 1) continue;   // the version token
+        DWORD skip = (token & 0xFFFF) == 0xFFFE ? (token >> 16) & 0x7FFF : sized ? (token >> 24) & 0xF : 0;
+        for (; skip && n < limit; skip--) h = (h ^ code[n++]) * 1099511628211ull;
     }
     if (length) *length = n;
     return h;
@@ -405,7 +437,7 @@ void WarmShaders(IDirect3DDevice9* dev) {
         code.resize(n);
         if (fread(code.data(), sizeof(DWORD), n, f) != n || code[n - 1] != kShaderEnd) break;
         DWORD length = 0;
-        unsigned long long h = HashCode(code.data(), &length);
+        unsigned long long h = HashCode(code.data(), &length, n);
         if (length != n) break;
         auto& cache = tag == 'V' ? g_vsCache : g_psCache;
         if (cache.count(h)) continue;

@@ -521,6 +521,10 @@ HRESULT WINAPI HkReset(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp) {
     ReleaseTargets();
     g_depth = nullptr;
     g_pending = false;
+    // a plain Reset frees the game's targets, so the one we last saw bound is gone too
+    g_rt0 = nullptr;
+    g_rt0Depth = false;
+    g_depthSeenThisFrame = false;
     HRESULT hr = oReset(dev, pp);
     if (SUCCEEDED(hr) && pp) { g_frameW = pp->BackBufferWidth; g_frameH = pp->BackBufferHeight; }
     Log("Reset %#lx", hr);
@@ -535,6 +539,10 @@ HRESULT WINAPI HkResetEx(IDirect3DDevice9Ex* dev, D3DPRESENT_PARAMETERS* pp, D3D
     ReleaseTargets();
     g_depth = nullptr;
     g_pending = false;
+    // a plain Reset frees the game's targets, so the one we last saw bound is gone too
+    g_rt0 = nullptr;
+    g_rt0Depth = false;
+    g_depthSeenThisFrame = false;
     HRESULT hr = oResetEx(dev, pp, mode);
     if (SUCCEEDED(hr) && pp) { g_frameW = pp->BackBufferWidth; g_frameH = pp->BackBufferHeight; }
     Log("ResetEx %#lx", hr);

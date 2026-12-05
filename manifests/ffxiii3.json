@@ -79,7 +79,7 @@
         {
           "source": "assets/mods/lr-engine-fixes/lr_engine_fixes.asi",
           "target": "lr_engine_fixes.asi",
-          "sha256": "44ceb67baf48520cbd841b3bd842ec95497496aa37c926cd4ef92faa36dc8326"
+          "sha256": "ad1d268d43cd45a6df88fde50a16fb0adc3cb607081ecf59afa321304ef43e10"
         },
         {
           "source": "assets/mods/lr-engine-fixes/lr-engine-fixes.ini",
@@ -112,7 +112,7 @@
         {
           "source": "assets/mods/lr-shadows/lr_shadows.asi",
           "target": "lr_shadows.asi",
-          "sha256": "f3442bd25118787a11c84663ae057e5d6eb5f85ed1d3154808509449aa27ed62"
+          "sha256": "ebbdc2ad774cf7aaa7869832da9ce62ce50f6599a28ad5dbded802fd42944dbc"
         },
         {
           "source": "assets/mods/lr-shadows/lr-shadows.ini",
@@ -145,7 +145,7 @@
         {
           "source": "assets/mods/lr-ao/lr_ao.asi",
           "target": "lr_ao.asi",
-          "sha256": "7dde78c5a303a34da1fd3a795e444d698b2c3ba48d1c2d6b7fcf60f3d9375fd3"
+          "sha256": "5fa4b244737f3226cc0da3cfbe02b9e3f118aa9a4b56c70ce5c917f74eba0aa0"
         },
         {
           "source": "assets/mods/lr-ao/lr-ao.ini",
