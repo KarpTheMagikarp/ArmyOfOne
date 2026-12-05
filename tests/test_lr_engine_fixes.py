@@ -142,3 +142,12 @@ def test_the_addon_is_32_bit_and_brings_no_d3d9_of_its_own():
         pytest.skip("no mingw objdump to read the import table with")
     imports = {line.split(":", 1)[1].strip().lower() for line in dump.splitlines() if "DLL Name:" in line}
     assert imports <= {"kernel32.dll", "msvcrt.dll"}
+
+
+def test_the_shipped_addon_is_built_from_this_source():
+    """a log line only the current source has, so a stale .asi left in assets shows up here"""
+    data = (ASSETS / "lr_engine_fixes.asi").read_bytes()
+    line = "Savior's Patch is in but hasn't written its ini yet, so all of it counts as on"
+    assert line in SOURCE.read_text(encoding="utf-8") and line.encode() in data
+    # Savior's is told apart from other dinput8 loaders by naming its own ini
+    assert b"SaviorsPatch.ini" in data

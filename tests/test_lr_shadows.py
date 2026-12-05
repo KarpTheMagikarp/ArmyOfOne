@@ -136,7 +136,7 @@ def test_the_shipped_addon_is_built_from_this_source():
     """a log line only the current source has, so a stale .asi left in assets shows up here"""
     data = (ASSETS / "lr_shadows.asi").read_bytes()
     source = SOURCE.read_text(encoding="utf-8")
-    for line in ("maps at %u don't fit on this card, trying smaller", "couldn't mark a %ux%u shadow map"):
+    for line in ("no bigger maps fit, shadows are the game's", "couldn't mark a %ux%u shadow map"):
         assert line in source and line.encode() in data, line
     # Savior's is told apart from other dinput8 loaders by naming its own ini
     assert b"SaviorsPatch.ini" in data

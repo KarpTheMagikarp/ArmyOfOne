@@ -200,13 +200,16 @@ HRESULT WINAPI HkClear(IDirect3DDevice9* d, DWORD n, const D3DRECT* r, DWORD f, 
 }
 
 // a dinput8.dll beside the exe is only Savior's if it names its own ini: LayeredFS
-// and ASI loaders are dinput8.dll too, and LR imports the system one regardless
+// and ASI loaders are dinput8.dll too. One that's there but can't be read counts as
+// Savior's, since standing aside for nothing is the cheap mistake
 bool IsSaviors(const std::wstring& dll) {
+    if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
     FILE* f = nullptr;
-    if (_wfopen_s(&f, dll.c_str(), L"rb") != 0 || !f) return false;
+    if (_wfopen_s(&f, dll.c_str(), L"rb") != 0 || !f) return true;
     static const char kName[] = "SaviorsPatch.ini";
     const size_t n = sizeof kName - 1;
-    char buf[65536 + n];
+    // static, since this can run in DllMain on whichever thread loads add-ons
+    static char buf[8192 + n];
     size_t kept = 0, got;
     bool found = false;
     while (!found && (got = fread(buf + kept, 1, sizeof buf - kept, f)) > 0) {
@@ -253,18 +256,28 @@ int FitScale(IDirect3DDevice9* dev, int scale) {
     dev->GetDeviceCaps(&caps);
     for (; scale > 1; scale /= 2) {
         UINT w = 1024 * scale, h = 2048 * scale;
-        if (caps.MaxTextureWidth && (w > caps.MaxTextureWidth || h > caps.MaxTextureHeight)) continue;
+        if (caps.MaxTextureWidth && (w > caps.MaxTextureWidth || h > caps.MaxTextureHeight)) {
+            Log("maps at %u are past this card's %lux%lu limit, trying smaller", w, caps.MaxTextureWidth,
+                caps.MaxTextureHeight);
+            continue;
+        }
         IDirect3DTexture9* atlas = nullptr;
         IDirect3DTexture9* depth = nullptr;
-        bool fits = SUCCEEDED(dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R32F, D3DPOOL_DEFAULT,
-                                                 &atlas, nullptr)) &&
-                    SUCCEEDED(dev->CreateTexture(w, w, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_D24S8, D3DPOOL_DEFAULT,
-                                                 &depth, nullptr));
+        HRESULT hr = dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R32F, D3DPOOL_DEFAULT, &atlas, nullptr);
+        if (SUCCEEDED(hr))
+            hr = dev->CreateTexture(w, w, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_D24S8, D3DPOOL_DEFAULT, &depth, nullptr);
         if (atlas) atlas->Release();
         if (depth) depth->Release();
-        if (fits) return scale;
-        Log("maps at %u don't fit on this card, trying smaller", w);
+        if (SUCCEEDED(hr)) return scale;
+        // only a no-room answer says anything about size. Anything else, a lost device
+        // at launch say, is left to HkCreateTex's own fallback, which is what ran fine
+        if (hr != D3DERR_OUTOFVIDEOMEMORY && hr != E_OUTOFMEMORY && hr != D3DERR_INVALIDCALL) {
+            Log("trying maps at %u said %#lx, going ahead anyway", w, hr);
+            return scale;
+        }
+        Log("maps at %u don't fit on this card (%#lx), trying smaller", w, hr);
     }
+    Log("no bigger maps fit, shadows are the game's");
     return 1;
 }
 

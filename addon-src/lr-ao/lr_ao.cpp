@@ -113,14 +113,17 @@ void LoadSettings(bool force) {
         s.enabled, s.strength, s.radius, s.angle, s.litProtect, s.litStart, s.litEnd, s.nearStart, s.nearEnd, s.fov, s.fadeStart, s.fadeEnd, s.sky, s.debug, s.toggleKey);
 }
 
-// a dinput8.dll beside the exe is only Savior's if it names its own ini: LayeredFS
-// and ASI loaders are dinput8.dll too, and LR imports the system one regardless
+// a dinput8.dll is only Savior's if it names its own ini: LayeredFS and ASI
+// loaders are dinput8.dll too, and LR imports the system one regardless. One that's there but can't be read counts as
+// Savior's, since standing aside for nothing is the cheap mistake
 bool IsSaviors(const std::wstring& dll) {
+    if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
     FILE* f = nullptr;
-    if (_wfopen_s(&f, dll.c_str(), L"rb") != 0 || !f) return false;
+    if (_wfopen_s(&f, dll.c_str(), L"rb") != 0 || !f) return true;
     static const char kName[] = "SaviorsPatch.ini";
     const size_t n = sizeof kName - 1;
-    char buf[65536 + n];
+    // static, since this can run in DllMain on whichever thread loads add-ons
+    static char buf[8192 + n];
     size_t kept = 0, got;
     bool found = false;
     while (!found && (got = fread(buf + kept, 1, sizeof buf - kept, f)) > 0) {

@@ -698,13 +698,16 @@ HRESULT WINAPI HkCreate9Ex(UINT sdk, IDirect3D9Ex** out) {
 }
 
 // a dinput8.dll beside the exe is only Savior's if it names its own ini: LayeredFS
-// and ASI loaders are dinput8.dll too, and LR imports the system one regardless
+// and ASI loaders are dinput8.dll too. One that's there but can't be read counts as
+// Savior's, since standing aside for nothing is the cheap mistake
 bool IsSaviors(const std::wstring& dll) {
+    if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
     FILE* f = nullptr;
-    if (_wfopen_s(&f, dll.c_str(), L"rb") != 0 || !f) return false;
+    if (_wfopen_s(&f, dll.c_str(), L"rb") != 0 || !f) return true;
     static const char kName[] = "SaviorsPatch.ini";
     const size_t n = sizeof kName - 1;
-    char buf[65536 + n];
+    // static, since this can run in DllMain on whichever thread loads add-ons
+    static char buf[8192 + n];
     size_t kept = 0, got;
     bool found = false;
     while (!found && (got = fread(buf + kept, 1, sizeof buf - kept, f)) > 0) {
@@ -729,6 +732,8 @@ void StandAsideForSaviors() {
     dir.resize(dir.find_last_of(L"\\/"));
     if (!IsSaviors(dir + L"\\dinput8.dll")) return;
     std::wstring ini = dir + L"\\SaviorsPatch.ini";
+    if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES)
+        Log("Savior's Patch is in but hasn't written its ini yet, so all of it counts as on");
     // its ini has no sections, which the profile API can't read, so it's plain key=value lines
     auto on = [&](const char* key) {
         char value = 0;
