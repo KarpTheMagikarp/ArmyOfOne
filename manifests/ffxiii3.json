@@ -104,6 +104,39 @@
       "notes": "a NovaFix add-on (addon-src/lr-engine-fixes, tools/build_lr_engine_fixes.sh), so it goes in after NovaFix and lands in whichever add-on folder NovaFix is reading. five fixes, each measured in Yusnaan's Reveler's Quarter with a probe add-on before it went in: texture streaming (the game's dynamic DXT textures become plain default ones with a system memory twin, each level uploaded as it's unlocked), a shader cache that also writes shader-cache.bin and makes last run's shaders at device creation, DISCARD on whole-level locks of one-level dynamic textures the render thread rewrites every frame, the frame limiter's round-up (0x6C3165) turned into a round-down for late frames so a 17ms frame isn't held to 33ms, and the limiter's GPU wait (its two calls to 0x696090) waiting on the previous frame's event query instead of this one's.\n\nthe game's clock still moves in whole 59.94Hz ticks, which is what keeps prompts and stamina right; uneven steps are what Savior's SimDeltaFix exists for, and nothing here takes one.\n\nwith Savior's Patch in (its dinput8.dll and SaviorsPatch.ini beside the exe), each fix whose Savior's counterpart is on stands aside and says so in lr-engine-fixes.log: StagingUpload, DiscardFix, ShaderThrottle, UnlockFramerate and GpuSyncSkip.\n\nlr-engine-fixes.ini is config, read at launch. only the Steam LRFF13.exe gets the limiter fixes: their bytes are checked first. the texture and shader fixes are plain D3D9 and work on anything."
     },
     {
+      "id": "install_lr_shadows",
+      "label": "LR Shadows",
+      "type": "bundled_install",
+      "install_relative_path": "addons/lr-shadows",
+      "bundled_files": [
+        {
+          "source": "assets/mods/lr-shadows/lr_shadows.asi",
+          "target": "lr_shadows.asi",
+          "sha256": "8bdbcb79cd021a4e85fbb774b22eff0401e4cfddeff6f3237d2faf6ee1ca2bd2"
+        },
+        {
+          "source": "assets/mods/lr-shadows/lr-shadows.ini",
+          "target": "lr-shadows.ini",
+          "config": true,
+          "sha256": "93ee2dba44e74d07cff4cb707328750783918fb9dbdcb46d78dbdff2bb93a9cf"
+        },
+        {
+          "source": "assets/mods/lr-shadows/LICENSE-MinHook.txt",
+          "target": "LICENSE-MinHook.txt",
+          "sha256": "d5c2224982b0b95a16b098a561335fa93f3eaf4d0aa964b7843edb986df78dc8"
+        }
+      ],
+      "requires": [
+        "install_novafix"
+      ],
+      "default_enabled": true,
+      "requires_backup": false,
+      "ui_job_id": "lrshadows",
+      "credit": "made for this patcher, with MinHook by Tsuda Kageyu (BSD 2-Clause)",
+      "player_note": "Sharper sun shadows that hold still as you move, and reach twice as far before they go blurry.",
+      "notes": "a NovaFix add-on (addon-src/lr-shadows, tools/build_lr_shadows.sh), so it goes in after NovaFix and lands in whichever add-on folder NovaFix is reading. the game still draws its own shadows with its own filter; this only changes what that filter reads.\n\nthree changes. the two 1024 R32F cascades (and their D24S8 depth) are made at MapSize, with the atlas StretchRect's rects, the shadow passes' viewport and scissor and their Clear rects scaled to match; the maps carry a private-data mark, so a ResetEx that keeps them doesn't lose track. the area's shadow split (index 0 of the setter at 0x7037f0) is multiplied by SplitScale, so the sharp near cascade reaches 20m instead of 10m in the Wildlands. and the cascade fit (the setter at 0x7038b0) is swapped from type 0, a trapezoidal warp refit every frame that makes detail swim as you walk, to type 2, an orthographic, sphere-bounded, texel-snapped fit the game ships and never uses.\n\na soft PCSS-style filter was tried first and dropped: it read as fuzzy and crawled on moving edges, and the game's own filter on better maps looked better.\n\nonly the Steam LRFF13.exe gets the split and fit: both setters' bytes are checked first, and anything else leaves them alone with a line in lr-shadows.log. the map scaling is plain D3D9. if the bigger map can't be made, the game's size is kept.\n\nlr-shadows.ini is config, the player's once they change it, and picked up live except MapSize. F9 flips the split and fit back to the game's for a before and after."
+    },
+    {
       "id": "install_saviors_patch",
       "label": "Savior's Patch",
       "type": "nexus",

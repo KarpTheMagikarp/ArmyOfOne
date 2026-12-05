@@ -163,6 +163,7 @@ def test_the_dlls_the_patcher_puts_in_read_the_way_novafix_reads_them():
                     "ff13-exe-redirect/00_ff13_exe_redirect.asi": "",
                     "lr-engine-fixes/lr_engine_fixes.asi": "LR Engine Fixes",
                     "lr-mouse/lr_mouse.asi": "LR Mouse Support",
+                    "lr-shadows/lr_shadows.asi": "LR Shadows",
                     "xiii-save-anywhere/xiii_save_anywhere.asi": "XIII Save Anywhere",
                     "xiii2-audio/xiii2_audio.asi": "XIII-2 Audio Fix",
                     "novafix/d3d9.dll": "NovaFix",

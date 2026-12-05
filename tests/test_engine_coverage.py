@@ -932,10 +932,10 @@ def test_the_patchers_own_addons_stay_out_of_the_mods_list():
 
     bridge = UiBridge()
     assert bridge.our_addon_folders("ff13") == {"ff13-exe-redirect", "ff13-code-patches", "xiii-save-anywhere"}
-    # derived, not hardcoded: XIII-2's audio fix, LR's mouse support and its
-    # engine fixes each turned up here the day they went in the manifest
+    # derived, not hardcoded: XIII-2's audio fix, LR's mouse support, its engine
+    # fixes and its shadows each turned up here the day they went in the manifest
     assert bridge.our_addon_folders("ff13-2") == {"ff13-code-patches", "xiii2-audio"}
-    assert bridge.our_addon_folders("lr") == {"ff13-code-patches", "lr-mouse", "lr-engine-fixes"}
+    assert bridge.our_addon_folders("lr") == {"ff13-code-patches", "lr-mouse", "lr-engine-fixes", "lr-shadows"}
     assert bridge.our_addon_folders("nope") == set()
 
 
