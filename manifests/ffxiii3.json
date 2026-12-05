@@ -112,13 +112,13 @@
         {
           "source": "assets/mods/lr-shadows/lr_shadows.asi",
           "target": "lr_shadows.asi",
-          "sha256": "8bdbcb79cd021a4e85fbb774b22eff0401e4cfddeff6f3237d2faf6ee1ca2bd2"
+          "sha256": "3653b009b77ba28034c15317cd0240df477554c837f9bb546bb7a5baf7a147f9"
         },
         {
           "source": "assets/mods/lr-shadows/lr-shadows.ini",
           "target": "lr-shadows.ini",
           "config": true,
-          "sha256": "93ee2dba44e74d07cff4cb707328750783918fb9dbdcb46d78dbdff2bb93a9cf"
+          "sha256": "6c605ba1fb1a44e92494dac5eceec7620c504dbee6102a00a54df410a8335107"
         },
         {
           "source": "assets/mods/lr-shadows/LICENSE-MinHook.txt",
@@ -133,8 +133,8 @@
       "requires_backup": false,
       "ui_job_id": "lrshadows",
       "credit": "made for this patcher, with MinHook by Tsuda Kageyu (BSD 2-Clause)",
-      "player_note": "Sharper sun shadows that hold still as you move, and reach twice as far before they go blurry.",
-      "notes": "a NovaFix add-on (addon-src/lr-shadows, tools/build_lr_shadows.sh), so it goes in after NovaFix and lands in whichever add-on folder NovaFix is reading. the game still draws its own shadows with its own filter; this only changes what that filter reads.\n\nthree changes. the two 1024 R32F cascades (and their D24S8 depth) are made at MapSize, with the atlas StretchRect's rects, the shadow passes' viewport and scissor and their Clear rects scaled to match; the maps carry a private-data mark, so a ResetEx that keeps them doesn't lose track. the area's shadow split (index 0 of the setter at 0x7037f0) is multiplied by SplitScale, so the sharp near cascade reaches 20m instead of 10m in the Wildlands. and the cascade fit (the setter at 0x7038b0) is swapped from type 0, a trapezoidal warp refit every frame that makes detail swim as you walk, to type 2, an orthographic, sphere-bounded, texel-snapped fit the game ships and never uses.\n\na soft PCSS-style filter was tried first and dropped: it read as fuzzy and crawled on moving edges, and the game's own filter on better maps looked better.\n\nonly the Steam LRFF13.exe gets the split and fit: both setters' bytes are checked first, and anything else leaves them alone with a line in lr-shadows.log. the map scaling is plain D3D9. if the bigger map can't be made, the game's size is kept.\n\nlr-shadows.ini is config, the player's once they change it, and picked up live except MapSize. F9 flips the split and fit back to the game's for a before and after."
+      "player_note": "Sharper sun shadows: the game's own, drawn at twice the resolution.",
+      "notes": "a NovaFix add-on (addon-src/lr-shadows, tools/build_lr_shadows.sh), so it goes in after NovaFix and lands in whichever add-on folder NovaFix is reading. the game still draws its shadows with its own filter, split and fit; this only makes the maps bigger.\n\nthe two 1024 R32F cascades (and their D24S8 depth) are made at MapSize, with the atlas StretchRect's rects, the shadow passes' viewport and scissor and their Clear rects scaled to match. the maps carry a private-data mark, so a ResetEx that keeps them doesn't lose track. if the bigger map can't be made, the game's size is kept.\n\ntried and dropped, each by eye in game: a soft PCSS-style filter (fuzzy, crawled on moving edges), a split pushed from 10m to 20m through the area lighting's setter at 0x7037f0 (blurrier up close in towns), and the stable cascade fit (type 2 through 0x7038b0, which the game ships and never uses; leaf shadows flickered). the game's own look on bigger maps beat all three.\n\nwith Savior's Patch in, the map size is left to it unless its ShadowMapRes is 1024, since two mods resizing the same maps leaves one drawing into a corner.\n\nlr-shadows.ini is config, the player's once they change it, read once at device creation. plain D3D9, nothing tied to one build of the exe."
     },
     {
       "id": "install_saviors_patch",

@@ -1,19 +1,19 @@
-// Sharper, steadier sun shadows for Lightning Returns, as a NovaFix add-on.
+// Sharper sun shadows for Lightning Returns, as a NovaFix add-on.
 //
-// The game draws two 1024x1024 R32F cascades, near to 10m and far to 80m, and
-// StretchRects them into one 1024x2048 atlas that its own shadow filter reads.
-// Its filter is fine. What it filters isn't: small maps, a near cascade that
-// stops at 10m, and a warped fit refitted every frame so detail swims as you walk.
+// The game draws two 1024x1024 R32F cascades, near and far, and StretchRects
+// them into one 1024x2048 atlas that its own shadow filter reads. The filter,
+// the split and the warped fit are all fine; the maps are just small for a
+// 1440p or 4K screen. So they're made bigger (MapSize) and everything that
+// assumes 1024 gets scaled to match: the atlas copy's rects, the viewport and
+// scissor the game sets on them, and its Clear rects.
 //
-// So the game keeps drawing its shadows its way, from better maps:
-// - the maps are made bigger (MapSize), with the atlas copy's rects scaled to match
-// - the near cascade reaches further (SplitScale times the area's split)
-// - the cascades use the stable fit the game ships and never turns on (StableMaps)
+// Tried and dropped: a soft PCSS filter (fuzzy, crawled on moving edges), a
+// wider split (blurrier up close in towns) and the game's unused stable fit
+// (leaf shadows flickered). The game's own look on bigger maps beat all three.
 
 #include <windows.h>
 #include <initguid.h>
 #include <d3d9.h>
-#include <algorithm>
 
 #include <MinHook.h>
 
@@ -38,38 +38,17 @@ void Log(const char* format, ...) {
     fclose(file);
 }
 
-struct Settings {
-    bool enabled = true;
-    int mapSize = 2048;
-    // how much further out the near map should reach than the area asks for
-    float splitScale = 2;
-    // the game's own stable cascade fit instead of its warped one, see HkSetFit
-    bool stableMaps = true;
-    int toggleKey = VK_F9;
-};
-Settings g_set;
-FILETIME g_iniStamp{};
 bool g_deviceDone = false;
+int g_scale = 1;
 
-float IniFloat(const std::wstring& ini, const wchar_t* key, float fallback) {
-    wchar_t buf[32];
-    GetPrivateProfileStringW(L"Shadows", key, L"", buf, 32, ini.c_str());
-    return *buf ? (float)_wtof(buf) : fallback;
-}
-
-void LoadSettings() {
+// read once: the maps are made with the device, so nothing here can change live
+int MapScale() {
     std::wstring ini = g_dir + L"\\lr-shadows.ini";
-    Settings s;
-    s.enabled = GetPrivateProfileIntW(L"Shadows", L"Enabled", 1, ini.c_str()) != 0;
-    s.mapSize = GetPrivateProfileIntW(L"Shadows", L"MapSize", s.mapSize, ini.c_str());
-    if (s.mapSize != 1024 && s.mapSize != 2048 && s.mapSize != 4096) s.mapSize = 2048;
-    s.splitScale = std::clamp(IniFloat(ini, L"SplitScale", s.splitScale), 1.0f, 4.0f);
-    s.stableMaps = IniFloat(ini, L"StableMaps", s.stableMaps ? 1.0f : 0.0f) != 0;
-    s.toggleKey = GetPrivateProfileIntW(L"Shadows", L"ToggleKey", s.toggleKey, ini.c_str());
-    // the map size only counts at device creation; everything else is live
-    if (g_deviceDone) s.mapSize = g_set.mapSize;
-    g_set = s;
-    Log("settings: on %d, maps %d, split x%.2f, stable maps %d", s.enabled, s.mapSize, s.splitScale, s.stableMaps);
+    bool enabled = GetPrivateProfileIntW(L"Shadows", L"Enabled", 1, ini.c_str()) != 0;
+    int size = GetPrivateProfileIntW(L"Shadows", L"MapSize", 2048, ini.c_str());
+    if (size != 1024 && size != 2048 && size != 4096) size = 2048;
+    Log("settings: on %d, maps %d", enabled, size);
+    return enabled ? size / 1024 : 1;
 }
 
 template <typename T>
@@ -81,122 +60,11 @@ bool Hook(void* target, void* detour, T* original, const char* name) {
     return s == MH_OK;
 }
 
-// the game's shadow split comes from the area's lighting: the near map covers up
-// to it, the far one from there. One setter writes it, and everything after
-// reads what that wrote (the cascade fit, the mask pass, the materials doing
-// their own shadow lookup), so scaling it there moves all of them together.
-// A wider near map is coarser per metre, but the far map's blobby trees start
-// twice as far out, where they're half the size on screen
-constexpr DWORD kSetShadowRange = 0x7037f0;  // void __stdcall (int which, float metres), 0 is the split
-constexpr DWORD kLighting = 0x4d07a00;       // pointer to the object it writes into
-constexpr DWORD kSplitAt = 0x42c;
-using SetRangeFn = void(__stdcall*)(int, float);
-SetRangeFn oSetRange;
-float g_gameSplit = 0;
-
-float SplitScale() { return g_set.enabled ? g_set.splitScale : 1.0f; }
-
-BYTE* Lighting() { return *(BYTE**)((BYTE*)GetModuleHandleW(nullptr) + kLighting); }
-
-void __stdcall HkSetRange(int which, float metres) {
-    if (which == 0) {
-        if (metres != g_gameSplit) Log("area's shadow split %.1fm, ours %.1fm", metres, metres * SplitScale());
-        g_gameSplit = metres;
-        metres *= SplitScale();
-    }
-    oSetRange(which, metres);
-}
-
-// how the game fits each cascade around the camera, set from the area's lighting.
-// 0, what every area we've seen uses, is a trapezoid warp refitted every frame:
-// densest right by the camera and coarser further out, so the same patch of
-// ground gains and loses detail as you walk, with a boundary between the two
-// that follows you. 2 is a stable fit it ships and never uses: orthographic,
-// sized from a sphere round the slice so turning doesn't resize it, and snapped
-// to whole texels so moving doesn't swim
-constexpr DWORD kSetFit = 0x7038b0;  // void __stdcall (int type)
-constexpr DWORD kFitAt = 0x390;
-constexpr int kStableFit = 2;
-using SetFitFn = void(__stdcall*)(int);
-SetFitFn oSetFit;
-int g_gameFit = -1;
-
-int FitType() { return g_set.enabled && g_set.stableMaps ? kStableFit : g_gameFit; }
-
-void __stdcall HkSetFit(int type) {
-    if (type != g_gameFit) Log("area's shadow fit %d, ours %d", type, g_set.enabled && g_set.stableMaps ? kStableFit : type);
-    g_gameFit = type;
-    oSetFit(FitType());
-}
-
-void HookSplit() {
-    auto* at = (BYTE*)GetModuleHandleW(nullptr) + kSetShadowRange;
-    // push ebp / mov ebp,esp / mov eax,[ebp+8] / mov ecx,[lighting] / movss xmm0,[ebp+0xc]
-    // with the lighting address left out, since the exe can load somewhere else
-    static const BYTE head[] = {0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x8B, 0x0D};
-    static const BYTE tail[] = {0xF3, 0x0F, 0x10, 0x45, 0x0C};
-    if (memcmp(at, head, sizeof head) || memcmp(at + 12, tail, sizeof tail)) {
-        Log("not the exe this was made for, shadow split left alone");
-        return;
-    }
-    Hook(at, (void*)HkSetRange, &oSetRange, "the shadow split");
-
-    // push ebp / mov ebp,esp / mov eax,[ebp+8] / mov ecx,[lighting] / mov [ecx+0x390],eax
-    auto* fit = (BYTE*)GetModuleHandleW(nullptr) + kSetFit;
-    static const BYTE fitTail[] = {0x89, 0x81, 0x90, 0x03, 0x00, 0x00};
-    if (memcmp(fit, head, sizeof head) || memcmp(fit + 12, fitTail, sizeof fitTail)) {
-        Log("not the exe this was made for, shadow fit left alone");
-        return;
-    }
-    Hook(fit, (void*)HkSetFit, &oSetFit, "the shadow fit");
-}
-
-// the setters won't run again until the next area loads, so a change goes
-// straight into what they wrote
-void ApplyLive() {
-    BYTE* obj = Lighting();
-    if (!obj) return;
-    if (oSetRange && g_gameSplit > 0) *(float*)(obj + kSplitAt) = g_gameSplit * SplitScale();
-    if (oSetFit && g_gameFit >= 0) *(int*)(obj + kFitAt) = FitType();
-}
-
-void ReloadIfChanged() {
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    if (!GetFileAttributesExW((g_dir + L"\\lr-shadows.ini").c_str(), GetFileExInfoStandard, &data)) return;
-    if (CompareFileTime(&data.ftLastWriteTime, &g_iniStamp) == 0) return;
-    g_iniStamp = data.ftLastWriteTime;
-    LoadSettings();
-    ApplyLive();
-}
-
-// F9 flips the split and fit back to the game's and forward again, for a
-// before and after. The map size can't flip without remaking the device
-bool g_keyDown = false;
-DWORD g_nextReload = 0;
-
-void Poll() {
-    // Clear runs a few times a frame, plenty for a held key. How many is the
-    // game's call, so the ini check goes by the clock instead
-    DWORD now = GetTickCount();
-    if ((LONG)(now - g_nextReload) >= 0) {
-        g_nextReload = now + 1000;
-        ReloadIfChanged();
-    }
-    bool key = g_set.toggleKey && (GetAsyncKeyState(g_set.toggleKey) & 0x8000) != 0;
-    if (key && !g_keyDown) {
-        g_set.enabled = !g_set.enabled;
-        ApplyLive();
-        Log("toggle: %s", g_set.enabled ? "ours" : "the game's");
-    }
-    g_keyDown = key;
-}
-
 // the shadow maps we made bigger carry a mark on their level 0 surface. A list kept
 // here went stale: a D3D9Ex ResetEx keeps default pool textures, so the game never
 // remade them, and clearing the list on reset left the atlas copy unscaled
 // {3C1D2E6F-7A48-4B90-9C25-5E8F1A7D4B63}
 DEFINE_GUID(kScaledMark, 0x3c1d2e6f, 0x7a48, 0x4b90, 0x9c, 0x25, 0x5e, 0x8f, 0x1a, 0x7d, 0x4b, 0x63);
-int g_scale = 1;
 
 using CreateTexFn = HRESULT(WINAPI*)(IDirect3DDevice9*, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL,
                                      IDirect3DTexture9**, HANDLE*);
@@ -314,7 +182,6 @@ HRESULT WINAPI HkDrawUp(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT count, con
 using ClearFn = HRESULT(WINAPI*)(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD);
 ClearFn oClear;
 HRESULT WINAPI HkClear(IDirect3DDevice9* d, DWORD n, const D3DRECT* r, DWORD f, D3DCOLOR c, float z, DWORD s) {
-    Poll();
     FixViewport(d);
     UINT w = 0, h = 0;
     if (n && r && n <= 16 && OnScaled(d, &w, &h)) {
@@ -353,29 +220,28 @@ bool SaviorsHasMaps() {
 void SetupDevice(IDirect3DDevice9* dev) {
     if (g_deviceDone) return;
     g_deviceDone = true;
-    // off means the game's maps too, not just its split and fit
-    g_scale = g_set.enabled ? g_set.mapSize / 1024 : 1;
-    if (g_scale > 1 && SaviorsHasMaps()) {
-        g_scale = 1;
+    int scale = MapScale();
+    if (scale == 1) return;
+    if (SaviorsHasMaps()) {
         Log("Savior's Patch sets its own shadow map size, so ours stays out of it");
+        return;
     }
     void** vt = *(void***)dev;
-    // Clear carries F9 and the ini reload, so it stays even if the scaling can't
-    Hook(vt[43], (void*)HkClear, &oClear, "Clear");
-    bool ok = oClear && Hook(vt[23], (void*)HkCreateTex, &oCreateTex, "CreateTexture") &&
+    bool ok = Hook(vt[23], (void*)HkCreateTex, &oCreateTex, "CreateTexture") &&
               Hook(vt[34], (void*)HkStretch, &oStretch, "StretchRect") &&
               Hook(vt[81], (void*)HkDraw, &oDraw, "DrawPrimitive") &&
               Hook(vt[82], (void*)HkDrawIdx, &oDrawIdx, "DrawIndexedPrimitive") &&
-              Hook(vt[83], (void*)HkDrawUp, &oDrawUp, "DrawPrimitiveUP");
+              Hook(vt[83], (void*)HkDrawUp, &oDrawUp, "DrawPrimitiveUP") &&
+              Hook(vt[43], (void*)HkClear, &oClear, "Clear");
     if (!ok) {
-        // a scaled map without the scaled copy rects would cut the far cascade off.
-        // Only the scaling goes: the split and fit work on the game's own maps
-        for (void* at : {vt[23], vt[34], vt[81], vt[82], vt[83]}) MH_DisableHook(at);
-        g_scale = 1;
-        Log("couldn't hook the device, maps are the game's size");
+        // a scaled map without the scaled copy rects would cut the far cascade off,
+        // and g_scale is still 1 here, so nothing's been made big yet
+        MH_DisableHook(MH_ALL_HOOKS);
+        Log("couldn't hook the device, shadows are the game's");
         return;
     }
-    Log("ready, maps at %d", g_scale * 1024);
+    g_scale = scale;
+    Log("ready, maps at %d", scale * 1024);
 }
 
 using CreateDeviceFn = HRESULT(WINAPI*)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*,
@@ -428,8 +294,6 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     g_dir = path;
     g_dir.resize(g_dir.find_last_of(L"\\/"));
     DeleteFileW((g_dir + L"\\lr-shadows.log").c_str());
-    ReloadIfChanged();
-    if (!g_iniStamp.dwLowDateTime) LoadSettings();
     // hooked here rather than on a thread: the game makes its device right after add-ons load
     MH_Initialize();
     HMODULE d3d9 = GetModuleHandleW(L"d3d9.dll");
@@ -437,7 +301,6 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
                               "Direct3DCreate9");
     bool ex = d3d9 && Hook((void*)GetProcAddress(d3d9, "Direct3DCreate9Ex"), (void*)HkCreate9Ex, &oCreate9Ex,
                            "Direct3DCreate9Ex");
-    if (!plain && !ex) Log("couldn't reach d3d9, maps are the game's size");
-    HookSplit();
+    if (!plain && !ex) Log("couldn't reach d3d9, shadows are the game's");
     return TRUE;
 }

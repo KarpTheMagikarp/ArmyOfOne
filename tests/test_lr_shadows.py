@@ -1,6 +1,6 @@
 """
-LR Shadows: our NovaFix add-on that hands the game's own shadow filter better
-maps, an optional row that's on by default, and one that leaves the map size to
+LR Shadows: our NovaFix add-on that gives the game's own shadows bigger maps,
+an optional row that's on by default, and one that leaves the map size to
 Savior's Patch when Savior's sets its own.
 """
 import json
@@ -92,15 +92,14 @@ def test_the_shipped_ini_says_what_the_addon_reads():
     """an ini that drifts still loads, it just quietly does nothing when somebody edits it"""
     text = (ASSETS / "lr-shadows.ini").read_text(encoding="utf-8")
     source = SOURCE.read_text(encoding="utf-8")
-    keys = {"Enabled", "MapSize", "SplitScale", "StableMaps", "ToggleKey"}
+    keys = {"Enabled", "MapSize"}
     for key in keys:
         assert f'L"{key}"' in source
     assert "[Shadows]" in text and 'L"Shadows"' in source
     assert set(re.findall(r"^(\w+)=", text, re.M)) == keys
-    # the defaults it ships with are the ones it falls back to without an ini
-    assert "\nMapSize=2048\n" in text and "int mapSize = 2048;" in source
-    assert "\nSplitScale=2\n" in text and "float splitScale = 2;" in source
-    assert "\nStableMaps=1\n" in text and "bool stableMaps = true;" in source
+    # the default it ships with is the one it falls back to without an ini
+    assert "\nMapSize=2048\n" in text and 'L"MapSize", 2048' in source
+    assert "\nEnabled=1\n" in text and 'L"Enabled", 1' in source
 
 
 def test_it_reads_the_same_shadow_key_the_settings_drawer_writes_into_saviors():
@@ -130,5 +129,4 @@ def test_the_addon_is_32_bit_and_brings_no_d3d9_of_its_own():
     except (OSError, subprocess.CalledProcessError):
         pytest.skip("no mingw objdump to read the import table with")
     imports = {line.split(":", 1)[1].strip().lower() for line in dump.splitlines() if "DLL Name:" in line}
-    # user32 for the F9 key, nothing else beyond the engine fixes' two
-    assert imports <= {"kernel32.dll", "msvcrt.dll", "user32.dll"}
+    assert imports <= {"kernel32.dll", "msvcrt.dll"}

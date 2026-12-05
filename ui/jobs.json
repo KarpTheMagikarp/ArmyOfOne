@@ -195,8 +195,8 @@
           "name": "Sharper Shadows",
           "kind": "optional",
           "default": true,
-          "help": "Sharper sun shadows that hold still as you move, and reach twice as far before they go blurry.",
-          "why": "The game draws its shadows into small maps that it re-warps every frame, so detail swims as you walk and goes blurry past 10 meters. This gives it bigger maps, a steady fit it already had but never used, and twice the sharp range."
+          "help": "Sharper sun shadows, at twice the game's resolution.",
+          "why": "The game draws its shadows into 1024 pixel maps, which look soft and blocky on a 1440p or 4K screen. This keeps the game's own shadows and gives them twice the resolution."
         },
         {
           "id": "reshade",
