@@ -206,11 +206,12 @@ struct Entry {
 };
 Entry g_entries[] = {{"Quad", "vs_3_0", nullptr}, {"Occlusion", "ps_3_0", nullptr},
                      {"Blur", "ps_3_0", nullptr}, {"Apply", "ps_3_0", nullptr}};
-HANDLE g_compiler = nullptr;
 // whoever gets here first compiles, the thread or the device setup. The thread
-// only claims it once d3dcompiler is loaded, so a device made under the loader
-// lock never waits on a thread that's stuck waiting for that same lock
+// only claims it once d3dcompiler is loaded and signals the moment it's done
+// rather than being waited out, since a thread's exit takes the loader lock too.
+// So a device made under that lock never waits on something that needs it
 LONG g_claimed = 0;
+HANDLE g_compiled = nullptr;
 
 void CompileWith(HMODULE lib) {
     CompileFn compile = lib ? (CompileFn)(void*)GetProcAddress(lib, "D3DCompile") : nullptr;
@@ -223,16 +224,17 @@ void CompileWith(HMODULE lib) {
 
 DWORD WINAPI CompileEarly(void*) {
     HMODULE lib = LoadLibraryW(L"d3dcompiler_47.dll");
-    if (InterlockedExchange(&g_claimed, 1) == 0) CompileWith(lib);
+    if (InterlockedExchange(&g_claimed, 1) == 0) {
+        CompileWith(lib);
+        SetEvent(g_compiled);
+    }
     return 0;
 }
 
 bool BuildShaders(IDirect3DDevice9* dev) {
     DWORD start = GetTickCount();
     if (InterlockedExchange(&g_claimed, 1) == 0) CompileWith(LoadLibraryW(L"d3dcompiler_47.dll"));
-    else WaitForSingleObject(g_compiler, INFINITE);
-    if (g_compiler) CloseHandle(g_compiler);
-    g_compiler = nullptr;
+    else WaitForSingleObject(g_compiled, INFINITE);
     auto code = [](int i) { return g_entries[i].code ? (const DWORD*)g_entries[i].code->GetBufferPointer() : nullptr; };
     bool ok = code(0) && code(1) && code(2) && code(3) && SUCCEEDED(dev->CreateVertexShader(code(0), &g_quad)) &&
               SUCCEEDED(dev->CreatePixelShader(code(1), &g_occlusion)) &&
@@ -584,6 +586,7 @@ HRESULT WINAPI HkResetEx(IDirect3DDevice9Ex* dev, D3DPRESENT_PARAMETERS* pp, D3D
 // the same function can sit behind more than one slot (CreateDevice on a plain and
 // an Ex factory), and MinHook won't hook a target twice
 std::vector<void*> g_hooked;
+std::vector<void*> g_batch;   // queued since the last ApplyHooks
 
 template <typename T>
 bool Hook(void* target, void* detour, T* original, const char* name) {
@@ -593,21 +596,38 @@ bool Hook(void* target, void* detour, T* original, const char* name) {
     MH_STATUS a = MH_CreateHook(target, detour, (void**)original);
     MH_STATUS b = a == MH_OK ? MH_QueueEnableHook(target) : a;
     if (b != MH_OK) Log("hook %s: %s", name, MH_StatusToString(b));
-    else g_hooked.push_back(target);
+    else {
+        g_hooked.push_back(target);
+        g_batch.push_back(target);
+    }
     return b == MH_OK;
 }
 
 // each enable freezes every thread in the game, so they're queued and go in
 // together, one freeze a batch
 bool ApplyHooks(const char* batch) {
+    if (g_batch.empty()) return true;
     LARGE_INTEGER a, b, f;
     QueryPerformanceCounter(&a);
-    MH_STATUS s = MH_ApplyQueued();
+    bool ok = MH_ApplyQueued() == MH_OK;
+    if (!ok) {
+        // ApplyQueued stops at the first one it can't write and leaves it queued,
+        // which would sink every batch after this one too. So each goes on its own,
+        // and whatever still won't is taken off the queue
+        ok = true;
+        for (void* t : g_batch) {
+            MH_STATUS s = MH_EnableHook(t);
+            if (s == MH_OK || s == MH_ERROR_ENABLED) continue;
+            Log("couldn't put a %s hook in (%s)", batch, MH_StatusToString(s));
+            MH_QueueDisableHook(t);
+            ok = false;
+        }
+    }
+    g_batch.clear();
     QueryPerformanceCounter(&b);
     QueryPerformanceFrequency(&f);
-    if (s != MH_OK) Log("couldn't put the %s hooks in (%s)", batch, MH_StatusToString(s));
-    else Log("%s hooks in, %.1fms", batch, (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
-    return s == MH_OK;
+    Log("%s hooks %s, %.1fms", batch, ok ? "in" : "only partly in", (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
+    return ok;
 }
 
 bool g_deviceHooked = false;
@@ -716,7 +736,9 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
         return TRUE;
     }
     Log("waiting on d3d9: plain %d, ex %d", plain, ex);
-    // it can't get going until the loader lets go, so g_compiler is set before it runs
-    g_compiler = CreateThread(nullptr, 0, CompileEarly, nullptr, 0, nullptr);
+    // no event, no thread: the device setup finds it unclaimed and compiles itself
+    g_compiled = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (HANDLE thread = g_compiled ? CreateThread(nullptr, 0, CompileEarly, nullptr, 0, nullptr) : nullptr)
+        CloseHandle(thread);
     return TRUE;
 }

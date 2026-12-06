@@ -52,26 +52,43 @@ int MapScale() {
     return enabled ? size / 1024 : 1;
 }
 
+std::vector<void*> g_batch;   // queued since the last ApplyHooks
+
 template <typename T>
 bool Hook(void* target, void* detour, T* original, const char* name) {
     if (!target) return false;
     MH_STATUS s = MH_CreateHook(target, detour, reinterpret_cast<void**>(original));
     if (s == MH_OK) s = MH_QueueEnableHook(target);
     if (s != MH_OK) Log("couldn't hook %s (%s)", name, MH_StatusToString(s));
+    else g_batch.push_back(target);
     return s == MH_OK;
 }
 
 // each enable freezes every thread in the game, so they're queued and go in
 // together, one freeze a batch
 bool ApplyHooks(const char* batch) {
+    if (g_batch.empty()) return true;
     LARGE_INTEGER a, b, f;
     QueryPerformanceCounter(&a);
-    MH_STATUS s = MH_ApplyQueued();
+    bool ok = MH_ApplyQueued() == MH_OK;
+    if (!ok) {
+        // ApplyQueued stops at the first one it can't write and leaves it queued,
+        // which would sink every batch after this one too. So each goes on its own,
+        // and whatever still won't is taken off the queue
+        ok = true;
+        for (void* t : g_batch) {
+            MH_STATUS s = MH_EnableHook(t);
+            if (s == MH_OK || s == MH_ERROR_ENABLED) continue;
+            Log("couldn't put a %s hook in (%s)", batch, MH_StatusToString(s));
+            MH_QueueDisableHook(t);
+            ok = false;
+        }
+    }
+    g_batch.clear();
     QueryPerformanceCounter(&b);
     QueryPerformanceFrequency(&f);
-    if (s != MH_OK) Log("couldn't put the %s hooks in (%s)", batch, MH_StatusToString(s));
-    else Log("%s hooks in, %.1fms", batch, (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
-    return s == MH_OK;
+    Log("%s hooks %s, %.1fms", batch, ok ? "in" : "only partly in", (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
+    return ok;
 }
 
 // the shadow maps we made bigger carry a mark on their level 0 surface. A list kept
@@ -312,7 +329,10 @@ void SetupDevice(IDirect3DDevice9* dev) {
               Hook(vt[82], (void*)HkDrawIdx, &oDrawIdx, "DrawIndexedPrimitive") &&
               Hook(vt[83], (void*)HkDrawUp, &oDrawUp, "DrawPrimitiveUP") &&
               Hook(vt[43], (void*)HkClear, &oClear, "Clear");
-    if (!ok || !ApplyHooks("device")) {
+    // applied even when one failed: left queued, the next factory call would put
+    // them in late, over whatever another add-on hooked onto the same functions
+    bool applied = ApplyHooks("device");
+    if (!ok || !applied) {
         // a scaled map without the scaled copy rects would cut the far cascade off.
         // g_scale staying 1 is enough to stand down: every hook here passes straight
         // through at 1. Disabling them would also unpick whatever another add-on had

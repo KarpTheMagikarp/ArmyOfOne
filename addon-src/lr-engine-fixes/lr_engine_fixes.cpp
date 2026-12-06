@@ -82,26 +82,43 @@ void Log(const char* format, ...) {
 
 bool g_streaming = true, g_shaderCache = true, g_rewrites = true, g_pacing = true, g_overlap = true;
 
+std::vector<void*> g_batch;   // queued since the last ApplyHooks
+
 template <typename T>
 bool Hook(void* target, void* detour, T* original, const char* name) {
     if (!target) return false;
     MH_STATUS s = MH_CreateHook(target, detour, reinterpret_cast<void**>(original));
     if (s == MH_OK) s = MH_QueueEnableHook(target);
     if (s != MH_OK) Log("couldn't hook %s (%s)", name, MH_StatusToString(s));
+    else g_batch.push_back(target);
     return s == MH_OK;
 }
 
 // every enable freezes every thread in the game, and on a busy PC that's 60 to
 // 100ms a go. So Hook only queues, and each batch goes in under one freeze
 bool ApplyHooks(const char* batch) {
+    if (g_batch.empty()) return true;
     LARGE_INTEGER a, b, f;
     QueryPerformanceCounter(&a);
-    MH_STATUS s = MH_ApplyQueued();
+    bool ok = MH_ApplyQueued() == MH_OK;
+    if (!ok) {
+        // ApplyQueued stops at the first one it can't write and leaves it queued,
+        // which would sink every batch after this one too. So each goes on its own,
+        // and whatever still won't is taken off the queue
+        ok = true;
+        for (void* t : g_batch) {
+            MH_STATUS s = MH_EnableHook(t);
+            if (s == MH_OK || s == MH_ERROR_ENABLED) continue;
+            Log("couldn't put a %s hook in (%s)", batch, MH_StatusToString(s));
+            MH_QueueDisableHook(t);
+            ok = false;
+        }
+    }
+    g_batch.clear();
     QueryPerformanceCounter(&b);
     QueryPerformanceFrequency(&f);
-    if (s != MH_OK) Log("couldn't put the %s hooks in (%s)", batch, MH_StatusToString(s));
-    else Log("%s hooks in, %.1fms", batch, (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
-    return s == MH_OK;
+    Log("%s hooks %s, %.1fms", batch, ok ? "in" : "only partly in", (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
+    return ok;
 }
 
 // the device the game was handed, which with ReShade in front is ReShade's wrapper.
@@ -840,6 +857,8 @@ void SetupDevice(IDirect3DDevice9* dev) {
         // MinHook stops at the first one that fails, so which features are whole is
         // anyone's guess. Every detour passes straight through with its flag off
         g_streaming = g_rewrites = g_shaderCache = false;
+        // the Reset hook that lets go of the overlap's queries may be one that's out
+        g_overlap = false;
     }
     if (g_shaderCache) LoadWarm();
     PatchLimiter();
