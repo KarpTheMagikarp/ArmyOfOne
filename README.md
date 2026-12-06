@@ -29,6 +29,7 @@ wants to come back without the hassle. Enjoy!
   engine fixes for its stutter, so busy towns stop dropping to 30 FPS.
 - Sharper shadows and ambient occlusion for Lightning Returns, drawn in before
   the game's fog and glow, so it keeps its look and just stops looking flat.
+  They come with its Fabula-Lous row, and Settings tunes or turns off either.
 - Save Anywhere for XIII if you want it, so you can save from the pause menu
   while you're exploring and load right back where you were standing.
 - Fixed audio for XIII-2, plus an optional visual preset I made for all three

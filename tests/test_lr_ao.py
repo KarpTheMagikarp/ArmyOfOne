@@ -46,14 +46,16 @@ def game(tmp_path):
     return root
 
 
-def test_it_is_on_unless_the_player_unticks_it():
+def test_it_rides_the_fabula_lous_row_which_is_on_unless_the_player_unticks_it():
+    """LR's look is one row: the preset, the bigger shadow maps and the AO"""
     jobs = json.loads((ROOT / "ui" / "jobs.json").read_text(encoding="utf-8"))
-    job = next(j for g in jobs["games"] if g["id"] == "lr" for j in g["jobs"] if j["id"] == "lrao")
-    assert job["kind"] == "optional"
-    assert job["default"] is True
+    lr_jobs = {j["id"]: j for g in jobs["games"] if g["id"] == "lr" for j in g["jobs"]}
+    assert "lrao" not in lr_jobs
+    assert lr_jobs["reshade"]["kind"] == "optional" and lr_jobs["reshade"]["default"] is True
 
     patch = ao(lr())
-    assert patch.default_enabled
+    assert patch.ui_job_id == "reshade" and patch.part_of == "install_reshade"
+    assert patch.default_enabled and not patch.in_mods
     assert patch.requires == ["install_novafix"]
 
 

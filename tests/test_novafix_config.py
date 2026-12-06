@@ -10,6 +10,8 @@ import pytest
 
 from patcher import novafix_config as cfg
 
+REPO = Path(__file__).resolve().parent.parent
+
 REAL_SHAPE = """\
 [Performance]
 
@@ -1141,8 +1143,51 @@ def test_every_tier_sets_rows_that_exist_to_values_they_take(game):
         for tier, picks in preset.tiers:
             for key, value in picks:
                 row = rows[(preset.section, key)]
-                assert row.file == preset.file, (tier, key)
+                # LR's look spans its two add-ons' files, which go in together
+                same_mod = row.file == preset.file or (
+                    cfg.CONFIG_FILES[row.file].get("addon") and cfg.CONFIG_FILES[preset.file].get("addon"))
+                assert same_mod, (tier, key)
                 assert value in row.choices, (tier, key, value)
+
+
+def test_lr_look_rows_follow_their_add_ons_into_whichever_folder_novafix_reads(tmp_path):
+    for name, module, ini in (("lr-shadows", "lr_shadows.asi", "lr-shadows.ini"),
+                              ("lr-ao", "lr_ao.asi", "lr-ao.ini")):
+        home = tmp_path / "mods" / name
+        home.mkdir(parents=True)
+        (home / module).write_bytes(b"MZ")
+        (home / ini).write_bytes((REPO / "assets" / "mods" / name / ini).read_bytes())
+    shown = {s["key"]: s for s in cfg.current(tmp_path, ".", "ffxiii3")["settings"]}
+    # the shipped inis read as High, which is what Auto picks on a card with 4GB or more
+    assert shown["MapSize"]["value"] == "2048" and shown["AmbientOcclusion"]["value"] == "On"
+    assert shown["GraphicsPreset"]["presets"]["High"] == {"MapSize": "2048", "AmbientOcclusion": "On"}
+    # Extreme is the shadow row's own, never a tier's
+    assert all(p.get("MapSize") != "4096" for p in shown["GraphicsPreset"]["presets"].values())
+
+    done = cfg.apply_changes(tmp_path, ".", "ffxiii3", {"Quality": {
+        "GraphicsPreset": "Low", "MapSize": "1024", "AmbientOcclusion": "Off"}})
+    assert done["ok"], done
+    assert "MapSize=1024" in (tmp_path / "mods/lr-shadows/lr-shadows.ini").read_text()
+    assert "Enabled=0" in (tmp_path / "mods/lr-ao/lr-ao.ini").read_text()
+    # only what was asked: the shadows file keeps its own Enabled
+    assert "Enabled=1" in (tmp_path / "mods/lr-shadows/lr-shadows.ini").read_text()
+
+
+def test_lrs_preset_only_shows_with_both_of_its_add_ons_in(tmp_path):
+    """
+    a tier naming the AO row after lr-ao came out would have Save send a
+    setting Apply refuses, and lose the shadow change along with it
+    """
+    home = tmp_path / "addons" / "lr-shadows"
+    home.mkdir(parents=True)
+    (home / "lr_shadows.asi").write_bytes(b"MZ")
+    shown = {s["key"]: s for s in cfg.current(tmp_path, ".", "ffxiii3")["settings"]}
+    assert "AmbientOcclusion" not in shown
+    # its Medium and High would both read as 2048, so the preset goes with the row
+    assert "GraphicsPreset" not in shown and "MapSize" in shown
+    assert cfg.apply_changes(tmp_path, ".", "ffxiii3", {"Quality": {"MapSize": "4096"}})["ok"]
+    refused = cfg.apply_changes(tmp_path, ".", "ffxiii3", {"Quality": {"AmbientOcclusion": "Off"}})
+    assert not refused["ok"] and "isn't in" in refused["error"]
 
 
 def test_a_preset_is_never_written_to_the_ini(tmp_path):
@@ -1240,3 +1285,15 @@ def test_a_popup_the_old_group_left_alone_stays_theirs(tmp_path):
     cfg.first_look(tmp_path, ".", store)
     assert cfg.read(path)["Performance"]["LoadedModulesNotificationMode"] == "EveryLaunch"
     assert (store / cfg.POPPED).exists() and not (store / OLD_POPPED).exists()
+
+
+def test_with_saviors_in_by_hand_lr_shows_its_rows_not_a_second_set_of_ours(tmp_path):
+    """both add-ons stand aside for Savior's, so their rows would be read by nothing"""
+    (tmp_path / "dinput8.dll").write_bytes(b"MZ ... SaviorsPatch.ini ...")
+    for name, module in (("lr-shadows", "lr_shadows.asi"), ("lr-ao", "lr_ao.asi")):
+        (tmp_path / "addons" / name).mkdir(parents=True)
+        (tmp_path / "addons" / name / module).write_bytes(b"MZ")
+    shown = cfg.current(tmp_path, ".", "ffxiii3")["settings"]
+    assert not any(s["file"] in ("lrshadows", "lrao") for s in shown)
+    presets = [s for s in shown if s["kind"] == "preset"]
+    assert len(presets) == 1 and presets[0]["file"] == "saviors"

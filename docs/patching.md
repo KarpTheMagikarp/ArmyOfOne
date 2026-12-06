@@ -17,8 +17,7 @@
 | XIII-2 | Console Content Patch | Worth getting; its `.bat` is read, not run, and the 1.0 costumes decoded from its xdelta patches |
 | LR | Mouse Support | NovaFix add-on, see below |
 | LR | LR Engine Fixes | NovaFix add-on, see below |
-| LR | Sharper Shadows (optional) | NovaFix add-on, see below |
-| LR | Ambient Occlusion (optional) | NovaFix add-on, see below |
+| LR | Fabula-Lous Shader (on by default) | the preset above plus Sharper Shadows and Ambient Occlusion, two NovaFix add-ons that ride the same row (`part_of`). A ReShade that isn't ours only leaves the preset out; Remove in Mods takes all three |
 | LR | Savior's Patch | Not offered, LR Engine Fixes does its job. An earlier version's install still shows in Mods so Remove takes it off; added by hand, its rows show in the drawer and our add-ons stand aside for it |
 | LR | DLC Restoration | Worth getting; Surihix's two patchers' `PatchData.bin` read and applied in both voice sets ([file-mods.md](file-mods.md)) |
 
@@ -176,7 +175,9 @@ rects. The game's own filter, split and fit are untouched. A soft PCSS filter,
 a wider split and the game's unused stable fit were all tried in game and
 dropped; the game's own look on bigger maps beat all three. With Savior's
 Patch in, the map size is left to its `ShadowMapRes` unless that's 1024.
-`addons\lr-shadows\lr-shadows.ini`, read at startup.
+`addons\lr-shadows\lr-shadows.ini`, read at startup, which Settings >
+Quality > Shadow Quality writes (Game's Own 1024, High 2048, Extreme 4096).
+Goes in with LR's Fabula-Lous row.
 
 ## Ambient Occlusion (LR)
 
@@ -189,7 +190,8 @@ cloth stays clean. It finds the depth both ways LR hands it over: an MSAA
 resolve when Savior's forces plain D3D9, or the prepass render target under
 D3D9Ex. The shader ships as source and `d3dcompiler_47` builds it at startup.
 Stands down if Savior's own AO is on. `addons\lr-ao\lr-ao.ini`, read live;
-F10 flips it.
+F10 flips it, and Settings > Quality > Ambient Occlusion turns it off for good.
+Goes in with LR's Fabula-Lous row.
 
 ## Audio Fix (XIII-2)
 

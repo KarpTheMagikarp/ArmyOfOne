@@ -11,9 +11,21 @@ Quality       Shadow Quality, Anti-Aliasing, Anisotropic Filtering
 Language      Voices
 ```
 
-Lightning Returns: Render Resolution, Frame Rate, Stutter Reduction, Renderer,
-FPS Counter, Shadow Quality, Anti-Aliasing, Texture Filtering, NPC Spawn
-Distance, under World instead of Language.
+Lightning Returns:
+
+```
+Performance   Renderer, FPS Counter
+Quality       Graphics Preset, Shadow Quality, Ambient Occlusion
+```
+
+LR's Quality rows are its look's two add-ons, which go in with the Fabula-Lous
+row, so they show while their `.asi` is in NovaFix's add-ons folder. Each
+writes its own ini there (`lr-shadows.ini` `MapSize`, `lr-ao.ini` `Enabled`).
+The preset spans both: Low is the game's own shadows with no AO, Medium is
+2048 shadows, High adds the AO, and Auto picks by video memory like the other
+two games. Extreme (4096 shadows) is the Shadow Quality row's alone; it reads
+as Custom. Someone with Savior's Patch in by hand gets its rows too (below),
+and its Graphics Preset over ours.
 
 Order follows dependency: the monitor decides which resolutions and refresh
 rates exist, window mode decides whether Resolution is read, and VSync sits
