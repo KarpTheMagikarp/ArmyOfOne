@@ -1173,7 +1173,7 @@ def test_lr_look_rows_follow_their_add_ons_into_whichever_folder_novafix_reads(t
     assert "Enabled=1" in (tmp_path / "mods/lr-shadows/lr-shadows.ini").read_text()
 
 
-def test_a_tier_only_names_lr_rows_whose_add_on_is_still_in(tmp_path):
+def test_lrs_preset_only_shows_with_both_of_its_add_ons_in(tmp_path):
     """
     a tier naming the AO row after lr-ao came out would have Save send a
     setting Apply refuses, and lose the shadow change along with it
@@ -1183,7 +1183,8 @@ def test_a_tier_only_names_lr_rows_whose_add_on_is_still_in(tmp_path):
     (home / "lr_shadows.asi").write_bytes(b"MZ")
     shown = {s["key"]: s for s in cfg.current(tmp_path, ".", "ffxiii3")["settings"]}
     assert "AmbientOcclusion" not in shown
-    assert all(set(p) == {"MapSize"} for p in shown["GraphicsPreset"]["presets"].values())
+    # its Medium and High would both read as 2048, so the preset goes with the row
+    assert "GraphicsPreset" not in shown and "MapSize" in shown
     assert cfg.apply_changes(tmp_path, ".", "ffxiii3", {"Quality": {"MapSize": "4096"}})["ok"]
     refused = cfg.apply_changes(tmp_path, ".", "ffxiii3", {"Quality": {"AmbientOcclusion": "Off"}})
     assert not refused["ok"] and "isn't in" in refused["error"]
@@ -1284,3 +1285,15 @@ def test_a_popup_the_old_group_left_alone_stays_theirs(tmp_path):
     cfg.first_look(tmp_path, ".", store)
     assert cfg.read(path)["Performance"]["LoadedModulesNotificationMode"] == "EveryLaunch"
     assert (store / cfg.POPPED).exists() and not (store / OLD_POPPED).exists()
+
+
+def test_with_saviors_in_by_hand_lr_shows_its_rows_not_a_second_set_of_ours(tmp_path):
+    """both add-ons stand aside for Savior's, so their rows would be read by nothing"""
+    (tmp_path / "dinput8.dll").write_bytes(b"MZ ... SaviorsPatch.ini ...")
+    for name, module in (("lr-shadows", "lr_shadows.asi"), ("lr-ao", "lr_ao.asi")):
+        (tmp_path / "addons" / name).mkdir(parents=True)
+        (tmp_path / "addons" / name / module).write_bytes(b"MZ")
+    shown = cfg.current(tmp_path, ".", "ffxiii3")["settings"]
+    assert not any(s["file"] in ("lrshadows", "lrao") for s in shown)
+    presets = [s for s in shown if s["kind"] == "preset"]
+    assert len(presets) == 1 and presets[0]["file"] == "saviors"

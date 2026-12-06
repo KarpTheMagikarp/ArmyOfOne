@@ -1730,11 +1730,17 @@ def test_someone_elses_reshade_on_lr_still_lets_the_shadows_and_ao_in(lr):
 
     assert row["status"] == PatchStatus.SKIPPED and "isn't this app's" in row["detail"]
     assert row["detail"].endswith("Sharper Shadows and Ambient Occlusion went in anyway.")
+    # the rest of the look is in, so the run isn't a failed one
+    assert row["ok"]
     assert (home / "d3d9.dll").read_bytes() == BUILD
     assert (addons / "lr-shadows" / "lr_shadows.asi").is_file()
     assert (addons / "lr-ao" / "lr_ao.asi").is_file()
-    # the row isn't DONE while the preset is out, so it's still there to apply
+    # the row isn't DONE while the preset is out, so it's still there to apply,
+    # and the next Apply says what's in rather than that it went in again
     assert "reshade" not in bridge.scan("lr")["applied"]
+    again = bridge.apply("lr", ["reshade"])
+    assert again["ok"]
+    assert again["results"][0]["detail"].endswith("Sharper Shadows and Ambient Occlusion are in.")
 
 
 def test_a_part_taken_out_by_hand_brings_the_row_back(lr):
@@ -1743,7 +1749,9 @@ def test_a_part_taken_out_by_hand_brings_the_row_back(lr):
     shutil.rmtree(addons / "lr-ao")
     assert "reshade" not in bridge.scan("lr")["applied"]
 
-    assert bridge.apply("lr", ["reshade"])["ok"]
+    again = bridge.apply("lr", ["reshade"])["results"][0]
+    # the chip and the note agree: this run put the AO back
+    assert again["status"] == PatchStatus.APPLIED and again["detail"] == "Ambient Occlusion went in."
     assert (addons / "lr-ao" / "lr_ao.asi").is_file()
     assert "reshade" in bridge.scan("lr")["applied"]
 
@@ -1762,3 +1770,42 @@ def test_remove_on_lr_takes_the_shadows_and_ao_with_it(lr):
     assert not (addons / "lr-shadows").exists()
     assert sorted(p.name for p in (addons / "lr-ao").iterdir()) == ["lr-ao.ini"]
     assert "reshade" not in bridge.scan("lr")["applied"]
+
+
+def test_a_part_that_wont_come_off_leaves_the_row_in_mods_to_try_again(lr, monkeypatch):
+    import patcher.revert as revert_mod
+
+    bridge, home, addons = lr
+    bridge.apply("lr", ["reshade"])
+    real = revert_mod.revert_patch
+
+    def stuck(install_dir, manifest, patch, state_path):
+        if patch.id == "install_lr_ao":
+            return revert_mod.RevertResult(patch.id, patch.label, False, "lr_ao.asi is in use")
+        return real(install_dir, manifest, patch, state_path)
+
+    monkeypatch.setattr(revert_mod, "revert_patch", stuck)
+    done = bridge.remove_addon("lr", NAME, "patch")
+
+    assert not done["ok"]
+    assert (home / "d3d9.dll").is_file(), "the preset stays until all of it can come off"
+    assert installed_row(bridge, "lr") is not None
+
+
+@pytest.mark.parametrize("change, said", [
+    # a part after another row's patch would have that row start and finish
+    # inside this one
+    (lambda ps: ps.insert(len(ps), ps.pop(next(i for i, p in enumerate(ps)
+                                                  if p["id"] == "install_lr_ao"))), "right before"),
+    (lambda ps: next(p for p in ps if p["id"] == "install_lr_ao").update(default_enabled=False),
+     "on by default"),
+    (lambda ps: next(p for p in ps if p["id"] == "install_lr_ao").update(ui_job_id="lrao"),
+     "row"),
+])
+def test_a_part_has_to_ride_its_row_exactly(tmp_path, change, said):
+    data = json.loads((REPO / "manifests" / "ffxiii3.json").read_text(encoding="utf-8"))
+    change(data["patches"])
+    path = tmp_path / "ffxiii3.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=said):
+        load_manifest(path)

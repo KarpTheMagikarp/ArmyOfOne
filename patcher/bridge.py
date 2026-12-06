@@ -61,21 +61,34 @@ def _row_outcome(outcomes: list) -> dict:
     broke = [(p, e) for p, e in parts
              if not e["ok"] and not e["waiting"] and e["status"] != PatchStatus.SKIPPED]
     if broke:
-        said = " ".join(f"{p.label}: {e['detail'] or 'failed'}".rstrip(".") + "."
-                        for p, e in broke)
+        why = " ".join(f"{p.label}: {e['detail'] or 'failed'}".rstrip(".") + "."
+                       for p, e in broke)
         row.update(status=PatchStatus.FAILED, ok=False, waiting=False,
-                   detail=f"{said} {whole['detail']}".strip() if not whole["ok"] else said)
+                   detail=f"{why} {whole['detail']}".strip() if not whole["ok"] else why)
         return row
-    went = [p.label for p, e in parts if e["ok"]]
+
+    def said(names):
+        return " and ".join(names)
+
+    went = [p.label for p, e in parts if e["status"] == PatchStatus.APPLIED]
+    would = [p.label for p, e in parts if e["status"] == PatchStatus.WOULD_APPLY]
     if not whole["ok"]:
-        if went:
-            joined = " and ".join(went)
-            row["detail"] = f"{(whole['detail'] or '').rstrip('.')}. {joined} went in anyway." \
-                if whole["detail"] else f"{joined} went in."
+        if parts and all(e["ok"] for _, e in parts) and whole["status"] == PatchStatus.SKIPPED:
+            # a ReShade of somebody else's costs the preset, which the row says,
+            # but the rest of the look is in, so it isn't a failed run
+            row["ok"] = True
+            news = (f"{said(went)} went in anyway." if went
+                    else f"{said(would)} would go in." if would
+                    else f"{said([p.label for p, _ in parts])} are in.")
+            row["detail"] = f"{(whole['detail'] or '').rstrip('.')}. {news}" \
+                if whole["detail"] else news
         return row
-    # all of it in: the row says what its patch said, the parts' file lists
-    # are what Mods and the log are for
-    if any(e["status"] == PatchStatus.APPLIED for _, e in outcomes):
+    # all of it in: the row says what its patch said, unless the patch was
+    # already in and a part is what this run put in
+    if whole["status"] == PatchStatus.ALREADY_APPLIED and (went or would):
+        row["status"] = PatchStatus.APPLIED if went else PatchStatus.WOULD_APPLY
+        row["detail"] = f"{said(went)} went in." if went else f"{said(would)} would go in."
+    elif went and whole["status"] != PatchStatus.APPLIED:
         row["status"] = PatchStatus.APPLIED
     return row
 
@@ -363,7 +376,8 @@ class UiBridge:
         return detect_steam_library_paths()
 
     def _patch_for_job(self, manifest: GameManifest, ui_job_id: str):
-        return next((p for p in manifest.patches if p.ui_job_id == ui_job_id), None)
+        return next((p for p in manifest.patches
+                     if p.ui_job_id == ui_job_id and p.part_of is None), None)
 
     def download_filter(self, ui_game_id: str, ui_job_id: str) -> dict:
         """
@@ -1373,7 +1387,7 @@ class UiBridge:
         manifest = self._manifests.get(ui_game_id)
         if manifest is None:
             return []
-        return [p.ui_job_id for p in manifest.patches if p.ui_job_id]
+        return list(dict.fromkeys(p.ui_job_id for p in manifest.patches if p.ui_job_id))
 
     def scan(self, ui_game_id: str) -> dict:
         """
@@ -1821,7 +1835,9 @@ class UiBridge:
         carries files the patch is actually responsible for, so dropping a
         texture pack cannot be mistaken for the audio fix.
         """
-        candidates = [p for p in manifest.patches if p.ui_job_id and not p.retired]
+        # a part comes from the row it rides on, never from a drop of its own
+        candidates = [p for p in manifest.patches
+                      if p.ui_job_id and not p.retired and p.part_of is None]
         if job_id:
             return [p for p in candidates if p.ui_job_id == job_id]
 
@@ -2275,11 +2291,11 @@ class UiBridge:
         from patcher.engine import installed_on_disk
 
         state_path = state_path_for(manifest.game_id)
-        # its parts went in on its row, so they come off with it, the patch first
-        # so a part that won't come off doesn't leave half the row's look behind
+        # its parts went in on its row, so they come off with it, and before it:
+        # one that won't come off then leaves the row in Mods to try again
         parts = [p for p in manifest.patches if p.part_of == patch.id]
         stayed = []
-        for each in [patch, *parts]:
+        for each in [*parts, patch]:
             record = load_state(state_path)["applied_patches"].get(each.id)
             if record is None:
                 if each is not patch and not installed_on_disk(install_dir, each):

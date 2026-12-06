@@ -444,6 +444,11 @@ def shown_settings(install_dir: Path, proxy_relative_dir: str, game_id: str) -> 
     rows = settings_for(game_id)
     owned = {which: owner_in(install_dir, proxy_relative_dir, which)
              for which in {s.file for s in rows}}
+    # Savior's has its own Shadow Quality and AO, and both add-ons stand aside
+    # for it, so with it in their rows would be a second set nothing reads
+    if owned.get("saviors"):
+        owned = {which: on and not CONFIG_FILES[which].get("addon")
+                 for which, on in owned.items()}
     kept: dict = {}
     for s in rows:
         if owned[s.file]:
@@ -684,24 +689,21 @@ def current(install_dir: Path, proxy_relative_dir: str, game_id: str) -> dict:
         "files": [{"id": which, "name": CONFIG_FILES[which]["name"],
                    "path": str(path), "exists": path.is_file()}
                   for which, path in sorted(paths.items())],
-        "settings": [_with_auto(_shown_only(dict(s.as_dict(), value=value_of(s)), settings))
-                     for s in settings],
+        "settings": [_with_auto(dict(s.as_dict(), value=value_of(s))) for s in settings
+                     if not _preset_short(s, settings)],
     }
 
 
-def _shown_only(row: dict, settings: list) -> dict:
+def _preset_short(setting, settings: list) -> bool:
     """
-    a preset's tiers cut down to the rows on show. LR's spans two add-ons'
-    files, and a tier still naming a row whose add-on is gone would have Save
-    send a setting Apply has to refuse, and refuse the rest of the save with it
+    a preset missing one of its rows, which LR's can be with one of its two
+    add-ons taken out by hand: its tiers would send a setting Apply has to
+    refuse, or two tiers would read the same, so it isn't shown
     """
-    if row["kind"] != "preset":
-        return row
-    shown = {s.key for s in settings if s.section == row["section"]}
-    row["presets"] = {tier: {k: v for k, v in picks.items() if k in shown}
-                      for tier, picks in row["presets"].items()}
-    row["defaults"] = {k: v for k, v in row["defaults"].items() if k in shown}
-    return row
+    if setting.kind != "preset":
+        return False
+    shown = {s.key for s in settings if s.section == setting.section}
+    return any(key not in shown for _, picks in setting.tiers for key, _ in picks)
 
 
 PRESET_MARK = "graphics-preset.json"

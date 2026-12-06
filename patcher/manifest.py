@@ -217,6 +217,18 @@ def load_manifest(path: str | Path) -> GameManifest:
         if patch.ui_job_id != whole.ui_job_id or patch.in_mods:
             raise ValueError(f"{patch.id!r} has to sit on {whole.id!r}'s row and stay out of "
                              "Mods, whose Remove for that row takes it too")
+        # the CLI picks by default_enabled, which would otherwise put a part in
+        # without its row or the row without it
+        if patch.default_enabled != whole.default_enabled or patch.retired != whole.retired:
+            raise ValueError(f"{patch.id!r} has to be on by default and retired exactly when "
+                             f"{whole.id!r} is")
+        # right before it, so Apply runs a row's patches together and no other
+        # row starts and finishes in the middle of this one
+        at = patches.index(patch)
+        after = patches[at + 1:patches.index(whole)]
+        if patches.index(whole) < at or any(p.part_of != whole.id for p in after):
+            raise ValueError(f"{patch.id!r} has to come right before {whole.id!r}, with only "
+                             "its other parts between them")
     rows: dict = {}
     for patch in patches:
         if patch.ui_job_id and patch.part_of is None:
