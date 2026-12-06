@@ -79,7 +79,7 @@
         {
           "source": "assets/mods/lr-engine-fixes/lr_engine_fixes.asi",
           "target": "lr_engine_fixes.asi",
-          "sha256": "5637005f7f331622255668ba3f1d8b0c6233db87a231deecdc23d4c65adef402"
+          "sha256": "7821a036f931dbb8cef1dd9245645ae3a2d2f28f02d0c070672b964c29940810"
         },
         {
           "source": "assets/mods/lr-engine-fixes/lr-engine-fixes.ini",

@@ -54,6 +54,7 @@
 #include <cstring>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -425,6 +426,10 @@ void SaveShader(char tag, const DWORD* code, DWORD n) {
     fclose(f);
 }
 
+// what's already in shader-cache.bin, so a shader the game asks for before the
+// warm-up gets to it isn't written a second time
+std::unordered_set<unsigned long long> g_vsOnFile, g_psOnFile;
+
 template <typename Shader, typename CreateFn>
 HRESULT Cached(std::unordered_map<unsigned long long, IUnknown*>& cache, char tag, CreateFn create,
                IDirect3DDevice9* d, const DWORD* code, Shader** out) {
@@ -450,7 +455,10 @@ HRESULT Cached(std::unordered_map<unsigned long long, IUnknown*>& cache, char ta
         if (fresh) (*out)->AddRef();
         LeaveCriticalSection(&g_shaderLock);
         if (fresh) {
-            SaveShader(tag, code, n);
+            EnterCriticalSection(&g_shaderLock);
+            bool saved = !(tag == 'V' ? g_vsOnFile : g_psOnFile).insert(h).second;
+            LeaveCriticalSection(&g_shaderLock);
+            if (!saved) SaveShader(tag, code, n);
             g_shaderNew++;
         }
     }
@@ -465,13 +473,33 @@ HRESULT WINAPI HkCreatePs(IDirect3DDevice9* d, const DWORD* code, IDirect3DPixel
     return Cached(g_psCache, 'P', oCreatePs, d, code, out);
 }
 
+// the shaders from earlier runs, made a few a frame instead of all before the first
+// one. Making them up front cost a black screen as long as the cache was big (about
+// 6s for a whole playthrough's worth); spread out, it happens behind the logos and
+// the title screen, in the order the game first asked for them
+struct Pending {
+    char tag;
+    size_t at;   // into g_warmCode
+    DWORD n;
+    unsigned long long hash;
+};
+std::vector<DWORD> g_warmCode;
+std::vector<Pending> g_warm;
+size_t g_warmNext = 0;
+long g_warmMade = 0, g_warmFrames = 0;
+DWORD g_warmStart = 0;
+LARGE_INTEGER g_qpf{};
+
+// how long a frame can spend on it. A shader's about a millisecond and a half to
+// make, so this is two or three a frame: a whole playthrough's cache in under half
+// a minute, and a frame at 60 has the room
+constexpr double kWarmBudgetMs = 3.0;
+
 // a torn record (the game closed mid-write) or a file from something else stops the
-// read there; what came before it still counts
-void WarmShaders(IDirect3DDevice9* dev) {
+// read there; what came before it still counts. Just reading, no shaders made yet
+void LoadWarm() {
     FILE* f = nullptr;
     if (_wfopen_s(&f, (g_dir + L"\\shader-cache.bin").c_str(), L"rb") != 0 || !f) return;
-    DWORD start = GetTickCount();
-    long made = 0;
     std::vector<DWORD> code;
     int tag;
     while ((tag = fgetc(f)) == 'V' || tag == 'P') {
@@ -483,18 +511,52 @@ void WarmShaders(IDirect3DDevice9* dev) {
         unsigned long long h = HashCode(code.data(), &length, n);
         // the record's whole, it's the shader in it that's off, so only that one's skipped
         if (length != n) continue;
-        auto& cache = tag == 'V' ? g_vsCache : g_psCache;
-        if (cache.count(h)) continue;
-        IUnknown* s = nullptr;
-        HRESULT hr = tag == 'V' ? oCreateVs(dev, code.data(), (IDirect3DVertexShader9**)&s)
-                                : oCreatePs(dev, code.data(), (IDirect3DPixelShader9**)&s);
-        if (SUCCEEDED(hr) && s) {
-            cache[h] = s;
-            made++;
-        }
+        if (!(tag == 'V' ? g_vsOnFile : g_psOnFile).insert(h).second) continue;
+        g_warm.push_back({(char)tag, g_warmCode.size(), n, h});
+        g_warmCode.insert(g_warmCode.end(), code.begin(), code.end());
     }
     fclose(f);
-    Log("shader cache: made %ld from shader-cache.bin in %lums", made, GetTickCount() - start);
+    QueryPerformanceFrequency(&g_qpf);
+    g_warmStart = GetTickCount();
+    if (!g_warm.empty()) Log("shader cache: %zu shaders from shader-cache.bin to make", g_warm.size());
+}
+
+// on the render thread only, like everything else that touches the device
+void WarmSome(IDirect3DDevice9* dev, double budgetMs) {
+    if (g_warmNext >= g_warm.size()) return;
+    LARGE_INTEGER t0, t;
+    QueryPerformanceCounter(&t0);
+    t = t0;
+    g_warmFrames++;
+    do {
+        const Pending& p = g_warm[g_warmNext++];
+        auto& cache = p.tag == 'V' ? g_vsCache : g_psCache;
+        EnterCriticalSection(&g_shaderLock);
+        bool have = cache.count(p.hash) != 0;
+        LeaveCriticalSection(&g_shaderLock);
+        // the game got to it first
+        if (have) continue;
+        IUnknown* s = nullptr;
+        const DWORD* code = g_warmCode.data() + p.at;
+        HRESULT hr = p.tag == 'V' ? oCreateVs(dev, code, (IDirect3DVertexShader9**)&s)
+                                  : oCreatePs(dev, code, (IDirect3DPixelShader9**)&s);
+        if (FAILED(hr) || !s) continue;
+        EnterCriticalSection(&g_shaderLock);
+        bool fresh = cache.emplace(p.hash, s).second;
+        LeaveCriticalSection(&g_shaderLock);
+        if (fresh) g_warmMade++;
+        else s->Release();
+        QueryPerformanceCounter(&t);
+    } while (g_warmNext < g_warm.size() &&
+             (double)(t.QuadPart - t0.QuadPart) * 1000.0 / (double)g_qpf.QuadPart < budgetMs);
+    if (g_warmNext >= g_warm.size()) {
+        Log("shader cache: made %ld from shader-cache.bin over %ld frames, done %lums after the device", g_warmMade,
+            g_warmFrames, GetTickCount() - g_warmStart);
+        // the bytecode's only needed until it's made
+        std::vector<DWORD>().swap(g_warmCode);
+        std::vector<Pending>().swap(g_warm);
+        g_warmNext = 0;
+    }
 }
 
 // LRFF13.exe, Steam 2021 build. RVAs; the image moves with ASLR
@@ -615,6 +677,7 @@ void __cdecl FrameTick() {
     long frame = ++g_frame;
     g_renderThread = GetCurrentThreadId();
     if (g_streaming) RetireDue(false);
+    if (g_shaderCache && g_device) WarmSome(g_device, kWarmBudgetMs);
     // a minute at 60, for anyone reading the log after a bad run
     if (frame % 3600 == 0)
         Log("frame %ld: %ld textures streamed, %ld level uploads, %ld refills; shaders %ld made, %ld served "
@@ -720,7 +783,7 @@ void SetupDevice(IDirect3DDevice9* dev) {
     if (g_shaderCache) {
         g_shaderCache = Hook(vt[91], (void*)HkCreateVs, &oCreateVs, "CreateVertexShader") &&
                         Hook(vt[106], (void*)HkCreatePs, &oCreatePs, "CreatePixelShader");
-        if (g_shaderCache) WarmShaders(dev);
+        if (g_shaderCache) LoadWarm();
     }
     Hook(vt[16], (void*)HkReset, &oReset, "Reset");
     IDirect3DDevice9Ex* ex = nullptr;
@@ -729,6 +792,8 @@ void SetupDevice(IDirect3DDevice9* dev) {
         ex->Release();
     }
     PatchLimiter();
+    // nothing ticking frames means nowhere to spread it, so it's all up front as before
+    if (g_shaderCache && !g_frameTicks) WarmSome(dev, 1e12);
     Log("on: texture streaming %d, shader cache %d, per-frame rewrites %d, frame pacing %d, gpu overlap %d",
         g_streaming, g_shaderCache, g_rewrites, g_pacing, g_overlap);
 }
