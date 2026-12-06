@@ -62,6 +62,8 @@ namespace {
 std::wstring g_dir;     // ours, not the game's: the ini, log and shader file live beside the .asi
 CRITICAL_SECTION g_logLock;
 
+__attribute__((format(ms_printf, 1, 2))) void Log(const char* format, ...);
+
 void Log(const char* format, ...) {
     EnterCriticalSection(&g_logLock);
     FILE* file = nullptr;
@@ -416,14 +418,21 @@ unsigned long long HashCode(const DWORD* code, DWORD* length, DWORD limit = kMax
     return h;
 }
 
-// records are a tag ('V' or 'P'), the length in DWORDs, then the bytecode
+// records are a tag ('V' or 'P'), the length in DWORDs, then the bytecode. One
+// writer at a time: two appends interleaving tear a record, and the read stops at
+// the first torn one, so everything after it would be lost
+CRITICAL_SECTION g_saveLock;
+
 void SaveShader(char tag, const DWORD* code, DWORD n) {
+    EnterCriticalSection(&g_saveLock);
     FILE* f = nullptr;
-    if (_wfopen_s(&f, (g_dir + L"\\shader-cache.bin").c_str(), L"ab") != 0 || !f) return;
-    fputc(tag, f);
-    fwrite(&n, sizeof(n), 1, f);
-    fwrite(code, sizeof(DWORD), n, f);
-    fclose(f);
+    if (_wfopen_s(&f, (g_dir + L"\\shader-cache.bin").c_str(), L"ab") == 0 && f) {
+        fputc(tag, f);
+        fwrite(&n, sizeof(n), 1, f);
+        fwrite(code, sizeof(DWORD), n, f);
+        fclose(f);
+    }
+    LeaveCriticalSection(&g_saveLock);
 }
 
 // what's already in shader-cache.bin, so a shader the game asks for before the
@@ -453,14 +462,10 @@ HRESULT Cached(std::unordered_map<unsigned long long, IUnknown*>& cache, char ta
         // two threads can race to make the same one; the first in keeps its spot
         bool fresh = cache.emplace(h, *out).second;
         if (fresh) (*out)->AddRef();
+        bool toFile = fresh && (tag == 'V' ? g_vsOnFile : g_psOnFile).insert(h).second;
         LeaveCriticalSection(&g_shaderLock);
-        if (fresh) {
-            EnterCriticalSection(&g_shaderLock);
-            bool saved = !(tag == 'V' ? g_vsOnFile : g_psOnFile).insert(h).second;
-            LeaveCriticalSection(&g_shaderLock);
-            if (!saved) SaveShader(tag, code, n);
-            g_shaderNew++;
-        }
+        if (toFile) SaveShader(tag, code, n);
+        if (fresh) g_shaderNew++;
     }
     return hr;
 }
@@ -491,8 +496,8 @@ DWORD g_warmStart = 0;
 LARGE_INTEGER g_qpf{};
 
 // how long a frame can spend on it. A shader's about a millisecond and a half to
-// make, so this is two or three a frame: a whole playthrough's cache in under half
-// a minute, and a frame at 60 has the room
+// make, and one only starts if the last one's time still fits, so this is two a
+// frame: a whole playthrough's cache in about half a minute, well inside a frame at 60
 constexpr double kWarmBudgetMs = 3.0;
 
 // a torn record (the game closed mid-write) or a file from something else stops the
@@ -500,6 +505,11 @@ constexpr double kWarmBudgetMs = 3.0;
 void LoadWarm() {
     FILE* f = nullptr;
     if (_wfopen_s(&f, (g_dir + L"\\shader-cache.bin").c_str(), L"rb") != 0 || !f) return;
+    // a 32-bit process, so no doubling past the file's own size
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (size > 0) g_warmCode.reserve((size_t)size / sizeof(DWORD));
     std::vector<DWORD> code;
     int tag;
     while ((tag = fgetc(f)) == 'V' || tag == 'P') {
@@ -511,6 +521,7 @@ void LoadWarm() {
         unsigned long long h = HashCode(code.data(), &length, n);
         // the record's whole, it's the shader in it that's off, so only that one's skipped
         if (length != n) continue;
+        // no lock: the game doesn't have the device yet, so nothing else is in here
         if (!(tag == 'V' ? g_vsOnFile : g_psOnFile).insert(h).second) continue;
         g_warm.push_back({(char)tag, g_warmCode.size(), n, h});
         g_warmCode.insert(g_warmCode.end(), code.begin(), code.end());
@@ -518,17 +529,17 @@ void LoadWarm() {
     fclose(f);
     QueryPerformanceFrequency(&g_qpf);
     g_warmStart = GetTickCount();
-    if (!g_warm.empty()) Log("shader cache: %zu shaders from shader-cache.bin to make", g_warm.size());
+    if (!g_warm.empty()) Log("shader cache: %lu shaders from shader-cache.bin to make", (unsigned long)g_warm.size());
 }
 
-// on the render thread only, like everything else that touches the device
+// render thread only: g_warm and g_warmNext have no lock of their own
 void WarmSome(IDirect3DDevice9* dev, double budgetMs) {
     if (g_warmNext >= g_warm.size()) return;
-    LARGE_INTEGER t0, t;
-    QueryPerformanceCounter(&t0);
-    t = t0;
     g_warmFrames++;
-    do {
+    // a shader only starts if the last one's time still fits, so a frame stays
+    // near the budget instead of going one whole shader over it
+    double spent = 0, last = 0;
+    while (g_warmNext < g_warm.size() && spent + last < budgetMs) {
         const Pending& p = g_warm[g_warmNext++];
         auto& cache = p.tag == 'V' ? g_vsCache : g_psCache;
         EnterCriticalSection(&g_shaderLock);
@@ -536,22 +547,25 @@ void WarmSome(IDirect3DDevice9* dev, double budgetMs) {
         LeaveCriticalSection(&g_shaderLock);
         // the game got to it first
         if (have) continue;
+        LARGE_INTEGER t0, t;
+        QueryPerformanceCounter(&t0);
         IUnknown* s = nullptr;
         const DWORD* code = g_warmCode.data() + p.at;
         HRESULT hr = p.tag == 'V' ? oCreateVs(dev, code, (IDirect3DVertexShader9**)&s)
                                   : oCreatePs(dev, code, (IDirect3DPixelShader9**)&s);
+        QueryPerformanceCounter(&t);
+        last = (double)(t.QuadPart - t0.QuadPart) * 1000.0 / (double)g_qpf.QuadPart;
+        spent += last;
         if (FAILED(hr) || !s) continue;
         EnterCriticalSection(&g_shaderLock);
         bool fresh = cache.emplace(p.hash, s).second;
         LeaveCriticalSection(&g_shaderLock);
         if (fresh) g_warmMade++;
         else s->Release();
-        QueryPerformanceCounter(&t);
-    } while (g_warmNext < g_warm.size() &&
-             (double)(t.QuadPart - t0.QuadPart) * 1000.0 / (double)g_qpf.QuadPart < budgetMs);
+    }
     if (g_warmNext >= g_warm.size()) {
-        Log("shader cache: made %ld from shader-cache.bin over %ld frames, done %lums after the device", g_warmMade,
-            g_warmFrames, GetTickCount() - g_warmStart);
+        Log("shader cache: made %ld from shader-cache.bin over %ld frame%s, done %lums after the device", g_warmMade,
+            g_warmFrames, g_warmFrames == 1 ? "" : "s", GetTickCount() - g_warmStart);
         // the bytecode's only needed until it's made
         std::vector<DWORD>().swap(g_warmCode);
         std::vector<Pending>().swap(g_warm);
@@ -677,13 +691,18 @@ void __cdecl FrameTick() {
     long frame = ++g_frame;
     g_renderThread = GetCurrentThreadId();
     if (g_streaming) RetireDue(false);
-    if (g_shaderCache && g_device) WarmSome(g_device, kWarmBudgetMs);
+    // a frame that just missed its step has no slack to lend. Counted against the
+    // game's own frame length, so a state that runs at 30 on purpose isn't late
+    static long carriedSeen = 0;
+    long carried = g_carried.load();
+    if (g_shaderCache && g_device && carried == carriedSeen) WarmSome(g_device, kWarmBudgetMs);
+    carriedSeen = carried;
     // a minute at 60, for anyone reading the log after a bad run
     if (frame % 3600 == 0)
         Log("frame %ld: %ld textures streamed, %ld level uploads, %ld refills; shaders %ld made, %ld served "
-            "from the cache; %ld late frames carried",
+            "from the cache, %lu of %lu cached ones still to make; %ld late frames carried",
             frame, g_staged.load(), g_uploads.load(), g_refills.load(), g_shaderNew.load(), g_shaderHits.load(),
-            g_carried.load());
+            (unsigned long)(g_warm.size() - g_warmNext), (unsigned long)g_warm.size(), g_carried.load());
     if (!(g_overlap && OverlappedWait())) g_gameGpuWait();
 }
 
@@ -706,7 +725,7 @@ void PatchLimiter() {
     if ((g_pacing || g_overlap || g_streaming) && !calls)
         Log("this LRFF13.exe isn't the Steam build these were made for (the limiter's GPU wait doesn't "
             "match), so frame pacing and GPU overlap are staying off");
-    if (calls && (g_overlap || g_streaming || g_rewrites)) {
+    if (calls && (g_overlap || g_streaming || g_rewrites || g_shaderCache)) {
         for (DWORD rva : kGpuWaitCalls) WriteRel32(g_base + rva, 0xE8, (void*)&FrameTick);
         g_frameTicks = true;
     }
@@ -933,6 +952,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     InitializeCriticalSection(&g_logLock);
     InitializeCriticalSection(&g_retireLock);
     InitializeCriticalSection(&g_shaderLock);
+    InitializeCriticalSection(&g_saveLock);
     // a fresh log each launch, so it's only ever about the run you just had
     DeleteFileW((g_dir + L"\\lr-engine-fixes.log").c_str());
     Log("lr_engine_fixes 1.0, pid %lu", GetCurrentProcessId());

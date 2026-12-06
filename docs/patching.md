@@ -145,8 +145,9 @@ before it went in, and each has its own switch in
   up with `UpdateSurface` as it's unlocked, so the driver never waits on the
   GPU mid-stream. The twin goes half a second after the last level.
 - `ShaderCache`: same bytecode, same shader object, no recompile. New ones go
-  into `shader-cache.bin` and next launch they're made during the boot
-  screens.
+  into `shader-cache.bin`, and next launch they're made a few a frame behind
+  the logos and title screen. A non-Steam exe has no frame tick to spread them
+  over, so there they're all made at device creation.
 - `PerFrameRewrites`: one-level dynamic textures the render thread locks whole
   every frame get `D3DLOCK_DISCARD`, so they don't wait on last frame's copy.
 - `FramePacing`: the limiter at `0x6C3040` waits for the next 59.94Hz step
