@@ -374,7 +374,7 @@ def _install(install_dir: Path, found: dict, categories: list, selected, store: 
             raise InstallError(f"{index.name} could not be decrypted ({e}). Nothing has been "
                                "changed.") from e
         try:
-            copy_atomic(archive, mod_root / archive.name, durable=False, cancel=cancel)
+            copy_atomic(archive, mod_root / archive.name, durable=False, cancel=cancel, hashed=False)
         except Exception as e:
             from patcher.fileops import CopyCancelled
             from patcher.mods.hd_runner import Cancelled

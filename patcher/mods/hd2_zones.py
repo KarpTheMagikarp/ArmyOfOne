@@ -283,7 +283,7 @@ def commit_zone(step: Step, mod_root: Path, support: Path, on_line=None,
         return 1
 
     try:
-        temp, _ = stage_copy(blob, live, cancel=cancel, on_share=on_share)
+        temp, _ = stage_copy(blob, live, cancel=cancel, on_share=on_share, hashed=False)
     except CopyCancelled as e:
         raise Cancelled(str(e)) from None
     except OSError as e:
