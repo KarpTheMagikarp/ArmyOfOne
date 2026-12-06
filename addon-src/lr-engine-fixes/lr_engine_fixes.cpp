@@ -12,8 +12,8 @@
 //   Shader cache: the game creates the same bytecode over and over, and every
 //   create is a compile. Same bytecode gets the object made the first time.
 //   Every new shader also goes into shader-cache.bin, and next launch they're
-//   all made while the boot screens are up, so a crowd that walks into view
-//   finds its shaders ready.
+//   made a few a frame from the boot screens on, so a crowd that walks into
+//   view finds its shaders ready.
 //
 //   Per-frame rewrites: a few one-level dynamic textures (a 256x1 G16R16F
 //   lookup at LRFF13.exe+0x63D932 is the one that shows) are locked whole with
@@ -46,6 +46,8 @@
 #include <d3d9.h>
 
 #include <MinHook.h>
+#include <io.h>
+#include <share.h>
 
 #include <atomic>
 #include <cstdarg>
@@ -84,8 +86,21 @@ template <typename T>
 bool Hook(void* target, void* detour, T* original, const char* name) {
     if (!target) return false;
     MH_STATUS s = MH_CreateHook(target, detour, reinterpret_cast<void**>(original));
-    if (s == MH_OK) s = MH_EnableHook(target);
+    if (s == MH_OK) s = MH_QueueEnableHook(target);
     if (s != MH_OK) Log("couldn't hook %s (%s)", name, MH_StatusToString(s));
+    return s == MH_OK;
+}
+
+// every enable freezes every thread in the game, and on a busy PC that's 60 to
+// 100ms a go. So Hook only queues, and each batch goes in under one freeze
+bool ApplyHooks(const char* batch) {
+    LARGE_INTEGER a, b, f;
+    QueryPerformanceCounter(&a);
+    MH_STATUS s = MH_ApplyQueued();
+    QueryPerformanceCounter(&b);
+    QueryPerformanceFrequency(&f);
+    if (s != MH_OK) Log("couldn't put the %s hooks in (%s)", batch, MH_StatusToString(s));
+    else Log("%s hooks in, %.1fms", batch, (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
     return s == MH_OK;
 }
 
@@ -422,15 +437,25 @@ unsigned long long HashCode(const DWORD* code, DWORD* length, DWORD limit = kMax
 // writer at a time: two appends interleaving tear a record, and the read stops at
 // the first torn one, so everything after it would be lost
 CRITICAL_SECTION g_saveLock;
+FILE* g_saveFile = nullptr;
+long g_cacheEnd = -1;   // where the last whole record ends, as LoadWarm read it
 
 void SaveShader(char tag, const DWORD* code, DWORD n) {
     EnterCriticalSection(&g_saveLock);
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, (g_dir + L"\\shader-cache.bin").c_str(), L"ab") == 0 && f) {
-        fputc(tag, f);
-        fwrite(&n, sizeof(n), 1, f);
-        fwrite(code, sizeof(DWORD), n, f);
-        fclose(f);
+    // open for the whole session: a first run writes thousands of these during area
+    // loads, and every close is another chance for a virus scanner to go through it
+    if (!g_saveFile) {
+        g_saveFile = _wfsopen((g_dir + L"\\shader-cache.bin").c_str(), L"ab", _SH_DENYNO);
+        // a launch that died mid-record leaves a torn tail, and the read stops there,
+        // so anything added after it would never load again
+        if (g_saveFile && g_cacheEnd >= 0 && _filelength(_fileno(g_saveFile)) > g_cacheEnd)
+            _chsize(_fileno(g_saveFile), g_cacheEnd);
+    }
+    if (g_saveFile) {
+        fputc(tag, g_saveFile);
+        fwrite(&n, sizeof(n), 1, g_saveFile);
+        fwrite(code, sizeof(DWORD), n, g_saveFile);
+        fflush(g_saveFile);
     }
     LeaveCriticalSection(&g_saveLock);
 }
@@ -505,6 +530,7 @@ constexpr double kWarmBudgetMs = 3.0;
 void LoadWarm() {
     FILE* f = nullptr;
     if (_wfopen_s(&f, (g_dir + L"\\shader-cache.bin").c_str(), L"rb") != 0 || !f) return;
+    g_cacheEnd = 0;
     // a 32-bit process, so no doubling past the file's own size
     fseek(f, 0, SEEK_END);
     long size = ftell(f);
@@ -517,6 +543,7 @@ void LoadWarm() {
         if (fread(&n, sizeof(n), 1, f) != 1 || n == 0 || n > kMaxShaderDwords) break;
         code.resize(n);
         if (fread(code.data(), sizeof(DWORD), n, f) != n || code[n - 1] != kShaderEnd) break;
+        g_cacheEnd = ftell(f);
         DWORD length = 0;
         unsigned long long h = HashCode(code.data(), &length, n);
         // the record's whole, it's the shader in it that's off, so only that one's skipped
@@ -802,7 +829,6 @@ void SetupDevice(IDirect3DDevice9* dev) {
     if (g_shaderCache) {
         g_shaderCache = Hook(vt[91], (void*)HkCreateVs, &oCreateVs, "CreateVertexShader") &&
                         Hook(vt[106], (void*)HkCreatePs, &oCreatePs, "CreatePixelShader");
-        if (g_shaderCache) LoadWarm();
     }
     Hook(vt[16], (void*)HkReset, &oReset, "Reset");
     IDirect3DDevice9Ex* ex = nullptr;
@@ -810,6 +836,12 @@ void SetupDevice(IDirect3DDevice9* dev) {
         Hook(vt[132], (void*)HkResetEx, &oResetEx, "ResetEx");
         ex->Release();
     }
+    if (!ApplyHooks("device")) {
+        // MinHook stops at the first one that fails, so which features are whole is
+        // anyone's guess. Every detour passes straight through with its flag off
+        g_streaming = g_rewrites = g_shaderCache = false;
+    }
+    if (g_shaderCache) LoadWarm();
     PatchLimiter();
     // nothing ticking frames means nowhere to spread it, so it's all up front as before
     if (g_shaderCache && !g_frameTicks) WarmSome(dev, 1e12);
@@ -841,7 +873,8 @@ using Create9Fn = IDirect3D9*(WINAPI*)(UINT);
 Create9Fn oCreate9;
 IDirect3D9* WINAPI HkCreate9(UINT sdk) {
     IDirect3D9* d3d = oCreate9(sdk);
-    if (d3d && !oCreateDevice) Hook((*(void***)d3d)[16], (void*)HkCreateDevice, &oCreateDevice, "CreateDevice");
+    if (d3d && !oCreateDevice && Hook((*(void***)d3d)[16], (void*)HkCreateDevice, &oCreateDevice, "CreateDevice"))
+        ApplyHooks("factory");
     return d3d;
 }
 
@@ -853,6 +886,7 @@ HRESULT WINAPI HkCreate9Ex(UINT sdk, IDirect3D9Ex** out) {
         void** vt = *(void***)*out;
         if (!oCreateDevice) Hook(vt[16], (void*)HkCreateDevice, &oCreateDevice, "CreateDevice");
         if (!oCreateDeviceEx) Hook(vt[20], (void*)HkCreateDeviceEx, &oCreateDeviceEx, "CreateDeviceEx");
+        ApplyHooks("factory");
     }
     return hr;
 }
@@ -966,6 +1000,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
                               "Direct3DCreate9");
     bool ex = d3d9 && Hook((void*)GetProcAddress(d3d9, "Direct3DCreate9Ex"), (void*)HkCreate9Ex, &oCreate9Ex,
                            "Direct3DCreate9Ex");
+    if ((plain || ex) && !ApplyHooks("d3d9")) plain = ex = false;
     if (!plain && !ex) Log("couldn't reach d3d9, everything's off this run");
     return TRUE;
 }

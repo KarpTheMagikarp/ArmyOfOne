@@ -56,8 +56,21 @@ template <typename T>
 bool Hook(void* target, void* detour, T* original, const char* name) {
     if (!target) return false;
     MH_STATUS s = MH_CreateHook(target, detour, reinterpret_cast<void**>(original));
-    if (s == MH_OK) s = MH_EnableHook(target);
+    if (s == MH_OK) s = MH_QueueEnableHook(target);
     if (s != MH_OK) Log("couldn't hook %s (%s)", name, MH_StatusToString(s));
+    return s == MH_OK;
+}
+
+// each enable freezes every thread in the game, so they're queued and go in
+// together, one freeze a batch
+bool ApplyHooks(const char* batch) {
+    LARGE_INTEGER a, b, f;
+    QueryPerformanceCounter(&a);
+    MH_STATUS s = MH_ApplyQueued();
+    QueryPerformanceCounter(&b);
+    QueryPerformanceFrequency(&f);
+    if (s != MH_OK) Log("couldn't put the %s hooks in (%s)", batch, MH_StatusToString(s));
+    else Log("%s hooks in, %.1fms", batch, (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
     return s == MH_OK;
 }
 
@@ -299,7 +312,7 @@ void SetupDevice(IDirect3DDevice9* dev) {
               Hook(vt[82], (void*)HkDrawIdx, &oDrawIdx, "DrawIndexedPrimitive") &&
               Hook(vt[83], (void*)HkDrawUp, &oDrawUp, "DrawPrimitiveUP") &&
               Hook(vt[43], (void*)HkClear, &oClear, "Clear");
-    if (!ok) {
+    if (!ok || !ApplyHooks("device")) {
         // a scaled map without the scaled copy rects would cut the far cascade off.
         // g_scale staying 1 is enough to stand down: every hook here passes straight
         // through at 1. Disabling them would also unpick whatever another add-on had
@@ -335,7 +348,8 @@ using Create9Fn = IDirect3D9*(WINAPI*)(UINT);
 Create9Fn oCreate9;
 IDirect3D9* WINAPI HkCreate9(UINT sdk) {
     IDirect3D9* d3d = oCreate9(sdk);
-    if (d3d && !oCreateDevice) Hook((*(void***)d3d)[16], (void*)HkCreateDevice, &oCreateDevice, "CreateDevice");
+    if (d3d && !oCreateDevice && Hook((*(void***)d3d)[16], (void*)HkCreateDevice, &oCreateDevice, "CreateDevice"))
+        ApplyHooks("factory");
     return d3d;
 }
 
@@ -347,6 +361,7 @@ HRESULT WINAPI HkCreate9Ex(UINT sdk, IDirect3D9Ex** out) {
         void** vt = *(void***)*out;
         if (!oCreateDevice) Hook(vt[16], (void*)HkCreateDevice, &oCreateDevice, "CreateDevice");
         if (!oCreateDeviceEx) Hook(vt[20], (void*)HkCreateDeviceEx, &oCreateDeviceEx, "CreateDeviceEx");
+        ApplyHooks("factory");
     }
     return hr;
 }
@@ -368,6 +383,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
                               "Direct3DCreate9");
     bool ex = d3d9 && Hook((void*)GetProcAddress(d3d9, "Direct3DCreate9Ex"), (void*)HkCreate9Ex, &oCreate9Ex,
                            "Direct3DCreate9Ex");
+    if ((plain || ex) && !ApplyHooks("d3d9")) plain = ex = false;
     if (!plain && !ex) Log("couldn't reach d3d9, shadows are the game's");
     return TRUE;
 }

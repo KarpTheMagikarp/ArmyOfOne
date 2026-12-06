@@ -33,15 +33,22 @@ const char kShader[] =
 
 std::wstring g_dir;
 
+// the shader compile has a thread of its own, and a second open of the log while
+// the first has it fails, which would drop the line
+SRWLOCK g_logLock = SRWLOCK_INIT;
+
 void Log(const char* format, ...) {
+    AcquireSRWLockExclusive(&g_logLock);
     FILE* file = nullptr;
-    if (_wfopen_s(&file, (g_dir + L"\\lr-ao.log").c_str(), L"a") != 0 || !file) return;
-    va_list args;
-    va_start(args, format);
-    vfprintf(file, format, args);
-    va_end(args);
-    fputc('\n', file);
-    fclose(file);
+    if (_wfopen_s(&file, (g_dir + L"\\lr-ao.log").c_str(), L"a") == 0 && file) {
+        va_list args;
+        va_start(args, format);
+        vfprintf(file, format, args);
+        va_end(args);
+        fputc('\n', file);
+        fclose(file);
+    }
+    ReleaseSRWLockExclusive(&g_logLock);
 }
 
 struct Settings {
@@ -188,29 +195,54 @@ ID3DBlob* Compile(CompileFn compile, const char* entry, const char* target) {
     return SUCCEEDED(hr) ? code : nullptr;
 }
 
-// d3dcompiler_47 ships with Windows 10 and up, so the source rides along and
-// gets compiled once per device instead of shipping bytecode we can't build here
-bool BuildShaders(IDirect3DDevice9* dev) {
-    HMODULE lib = LoadLibraryW(L"d3dcompiler_47.dll");
+// d3dcompiler_47 ships with Windows 10 and up, so the source rides along and gets
+// compiled at launch instead of shipping bytecode we can't build here. It needs no
+// device, so it runs on a thread from DllMain while the game works its way to
+// making one, about a second later
+struct Entry {
+    const char* name;
+    const char* target;
+    ID3DBlob* code;
+};
+Entry g_entries[] = {{"Quad", "vs_3_0", nullptr}, {"Occlusion", "ps_3_0", nullptr},
+                     {"Blur", "ps_3_0", nullptr}, {"Apply", "ps_3_0", nullptr}};
+HANDLE g_compiler = nullptr;
+// whoever gets here first compiles, the thread or the device setup. The thread
+// only claims it once d3dcompiler is loaded, so a device made under the loader
+// lock never waits on a thread that's stuck waiting for that same lock
+LONG g_claimed = 0;
+
+void CompileWith(HMODULE lib) {
     CompileFn compile = lib ? (CompileFn)(void*)GetProcAddress(lib, "D3DCompile") : nullptr;
     if (!compile) {
         Log("no d3dcompiler_47.dll, AO is off");
-        return false;
+        return;
     }
-    bool ok = true;
-    if (ID3DBlob* b = Compile(compile, "Quad", "vs_3_0")) {
-        ok &= SUCCEEDED(dev->CreateVertexShader((const DWORD*)b->GetBufferPointer(), &g_quad));
-        b->Release();
-    } else ok = false;
-    struct { const char* entry; IDirect3DPixelShader9** out; } ps[] = {
-        {"Occlusion", &g_occlusion}, {"Blur", &g_blur}, {"Apply", &g_apply}};
-    for (auto& p : ps) {
-        if (ID3DBlob* b = Compile(compile, p.entry, "ps_3_0")) {
-            ok &= SUCCEEDED(dev->CreatePixelShader((const DWORD*)b->GetBufferPointer(), p.out));
-            b->Release();
-        } else ok = false;
+    for (auto& e : g_entries) e.code = Compile(compile, e.name, e.target);
+}
+
+DWORD WINAPI CompileEarly(void*) {
+    HMODULE lib = LoadLibraryW(L"d3dcompiler_47.dll");
+    if (InterlockedExchange(&g_claimed, 1) == 0) CompileWith(lib);
+    return 0;
+}
+
+bool BuildShaders(IDirect3DDevice9* dev) {
+    DWORD start = GetTickCount();
+    if (InterlockedExchange(&g_claimed, 1) == 0) CompileWith(LoadLibraryW(L"d3dcompiler_47.dll"));
+    else WaitForSingleObject(g_compiler, INFINITE);
+    if (g_compiler) CloseHandle(g_compiler);
+    g_compiler = nullptr;
+    auto code = [](int i) { return g_entries[i].code ? (const DWORD*)g_entries[i].code->GetBufferPointer() : nullptr; };
+    bool ok = code(0) && code(1) && code(2) && code(3) && SUCCEEDED(dev->CreateVertexShader(code(0), &g_quad)) &&
+              SUCCEEDED(dev->CreatePixelShader(code(1), &g_occlusion)) &&
+              SUCCEEDED(dev->CreatePixelShader(code(2), &g_blur)) &&
+              SUCCEEDED(dev->CreatePixelShader(code(3), &g_apply));
+    for (auto& e : g_entries) {
+        if (e.code) e.code->Release();
+        e.code = nullptr;
     }
-    Log("shaders: %s", ok ? "ready" : "failed, AO is off");
+    Log("shaders: %s, %lums held up the device", ok ? "ready" : "failed, AO is off", GetTickCount() - start);
     return ok;
 }
 
@@ -559,10 +591,23 @@ bool Hook(void* target, void* detour, T* original, const char* name) {
         if (t == target) return true;
     }
     MH_STATUS a = MH_CreateHook(target, detour, (void**)original);
-    MH_STATUS b = a == MH_OK ? MH_EnableHook(target) : a;
+    MH_STATUS b = a == MH_OK ? MH_QueueEnableHook(target) : a;
     if (b != MH_OK) Log("hook %s: %s", name, MH_StatusToString(b));
     else g_hooked.push_back(target);
     return b == MH_OK;
+}
+
+// each enable freezes every thread in the game, so they're queued and go in
+// together, one freeze a batch
+bool ApplyHooks(const char* batch) {
+    LARGE_INTEGER a, b, f;
+    QueryPerformanceCounter(&a);
+    MH_STATUS s = MH_ApplyQueued();
+    QueryPerformanceCounter(&b);
+    QueryPerformanceFrequency(&f);
+    if (s != MH_OK) Log("couldn't put the %s hooks in (%s)", batch, MH_StatusToString(s));
+    else Log("%s hooks in, %.1fms", batch, (b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart);
+    return s == MH_OK;
 }
 
 bool g_deviceHooked = false;
@@ -592,6 +637,7 @@ void SetupDevice(IDirect3DDevice9* dev, const D3DPRESENT_PARAMETERS* pp, const c
         Hook((*(void***)sc)[3], (void*)HkScPresent, &oScPresent, "SwapChain::Present");
         sc->Release();
     }
+    ok &= ApplyHooks("device");
     Log("device from %s %ux%u msaa %d, hooks %s", how, pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0,
         pp ? pp->MultiSampleType : -1, ok ? "in" : "missing, AO is off");
     if (!ok) g_broken = true;
@@ -623,6 +669,7 @@ HRESULT WINAPI HkCreateDeviceEx(IDirect3D9Ex* d3d, UINT a, D3DDEVTYPE t, HWND w,
 void HookFactory(void** vt, bool ex) {
     Hook(vt[16], (void*)HkCreateDevice, &oCreateDevice, "CreateDevice");
     if (ex) Hook(vt[20], (void*)HkCreateDeviceEx, &oCreateDeviceEx, "CreateDeviceEx");
+    ApplyHooks("factory");
 }
 
 using Create9Fn = IDirect3D9*(WINAPI*)(UINT);
@@ -663,7 +710,13 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     void* createEx = d3d9 ? (void*)GetProcAddress(d3d9, "Direct3DCreate9Ex") : nullptr;
     bool plain = create && Hook(create, (void*)HkCreate9, &oCreate9, "Direct3DCreate9");
     bool ex = createEx && Hook(createEx, (void*)HkCreate9Ex, &oCreate9Ex, "Direct3DCreate9Ex");
-    if (!plain && !ex) Log("couldn't reach d3d9, AO is off");
-    else Log("waiting on d3d9: plain %d, ex %d", plain, ex);
+    if ((plain || ex) && !ApplyHooks("d3d9")) plain = ex = false;
+    if (!plain && !ex) {
+        Log("couldn't reach d3d9, AO is off");
+        return TRUE;
+    }
+    Log("waiting on d3d9: plain %d, ex %d", plain, ex);
+    // it can't get going until the loader lets go, so g_compiler is set before it runs
+    g_compiler = CreateThread(nullptr, 0, CompileEarly, nullptr, 0, nullptr);
     return TRUE;
 }
