@@ -59,7 +59,8 @@ window back (see [patching.md](patching.md)).
 
 ## Left out on purpose
 
-- Ambient occlusion on LR: 28 of Savior's Patch's keys, and a look, not a fix.
+- Savior's Patch's ambient occlusion on LR (28 keys): our own AO add-on does it,
+  see [patching.md](patching.md).
 - VSync on LR: NovaFix forces `D3DPRESENT_INTERVAL_IMMEDIATE` at device
   creation and reset, so the toggle would be overridden every frame.
 - Off for Anti-Aliasing on XIII and XIII-2: NovaFix clamps `MSAA` into
@@ -70,8 +71,9 @@ window back (see [patching.md](patching.md)).
 
 ## Savior's Patch (LR)
 
-Fixes LR's area-load stutter by reworking asset streaming and the frame pacer.
-Its rows appear once its `dinput8.dll` is beside `LRFF13.exe` and names
+Not offered on LR any more: the stutter is LR Engine Fixes' job. Someone can
+still add it by hand, and our add-ons step aside for whatever it has on in the
+same spots. Its rows appear once its `dinput8.dll` is beside `LRFF13.exe` and names
 `SaviorsPatch.ini` (`novafix_config.owner_in`). The ini is flat `Key=integer`
 with `#` comments. Seven rows out of about 140 keys, every key and range read
 off the mod's source (`g_toggles` and `g_numerics` in `08_config_persist.c`).

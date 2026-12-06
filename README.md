@@ -20,12 +20,15 @@ wants to come back without the hassle. Enjoy!
 ## What you get
 
 - The essential fixes, already picked for you, so you get smoother frame
-  pacing, proper graphics options and the memory fix the games need, for XIII,
-  XIII-2 and Lightning Returns.
+  pacing and the memory fix the games need for XIII, XIII-2 and Lightning
+  Returns, plus proper graphics options on XIII and XIII-2.
 - HD texture packs installed for you, just drop the FF XIII HD Project or
   FF XIII-2 HD onto the window and pick what you want. No command prompts, and
   it backs everything up first.
-- Mouse support for Lightning Returns, since it shipped without any.
+- Mouse support for Lightning Returns, since it shipped without any, plus my own
+  engine fixes for its stutter, so busy towns stop dropping to 30 FPS.
+- Sharper shadows and ambient occlusion for Lightning Returns, drawn in before
+  the game's fog and glow, so it keeps its look and just stops looking flat.
 - Save Anywhere for XIII if you want it, so you can save from the pause menu
   while you're exploring and load right back where you were standing.
 - Fixed audio for XIII-2, plus an optional visual preset I made for all three
@@ -57,6 +60,7 @@ take a look when I can:
 - The patcher: `%LOCALAPPDATA%\FFXIIITrilogyPatcher\patcher.log`
 - NovaFix: `NovaFix.log` next to the game's exe (XIII: `white_data\prog\win\bin`, XIII-2: `alba_data\prog\win\bin`, LR: the game's main folder)
 - Save Anywhere: `xiii-save-anywhere.log` in `white_data\prog\win\bin\addons\xiii-save-anywhere`
+- LR's own add-ons: each one's `.log` in its folder under `addons` (like `addons\lr-engine-fixes`)
 
 It helps a ton if you tell me what you clicked right before it broke too. And
 if you just want everything undone, run `ArmyOfOne.exe ffxiii --revert` (or
@@ -69,8 +73,8 @@ For anyone curious about how it all works:
 
 - It's a Python app with a web UI (pywebview), packaged with PyInstaller
 - Native C++ add-ons hook into the games directly for Lightning Returns' mouse
-  support, Save Anywhere, XIII-2's audio fix, and a DLL shim that lets XIII's
-  memory fix get past its DRM check
+  support, stutter fixes, shadows and ambient occlusion, Save Anywhere, XIII-2's
+  audio fix, and a DLL shim that lets XIII's memory fix get past its DRM check
 - It reads and writes the games' packed archive format itself, and every change
   gets journalled so it can be undone byte for byte
 - Mods that come with their own `.bat` installers get run through the patcher's

@@ -16,7 +16,10 @@
 | XIII-2 | FF XIII-2 HD | dropped on the Mods drawer, same pipeline as XIII's |
 | XIII-2 | Console Content Patch | Worth getting; its `.bat` is read, not run, and the 1.0 costumes decoded from its xdelta patches |
 | LR | Mouse Support | NovaFix add-on, see below |
-| LR | Savior's Patch | Worth getting; `dinput8.dll` beside `LRFF13.exe`, settings in the drawer |
+| LR | LR Engine Fixes | NovaFix add-on, see below |
+| LR | Sharper Shadows (optional) | NovaFix add-on, see below |
+| LR | Ambient Occlusion (optional) | NovaFix add-on, see below |
+| LR | Savior's Patch | Not offered, LR Engine Fixes does its job. An earlier version's install still shows in Mods so Remove takes it off; added by hand, its rows show in the drawer and our add-ons stand aside for it |
 | LR | DLC Restoration | Worth getting; Surihix's two patchers' `PatchData.bin` read and applied in both voice sets ([file-mods.md](file-mods.md)) |
 
 ## Is it applied?
@@ -129,6 +132,64 @@ camera's deadzone, divided by frame time), and menus through the GUI manager's
 top window (wheel is up/down, left decide, right cancel). Raw DirectInput, no
 Windows acceleration. Sensitivity, invert and `Menus=0` are in
 `addons\lr-mouse\lr-mouse.ini`, read live. The source header has the addresses.
+
+## LR Engine Fixes
+
+A NovaFix add-on, `addon-src/lr-engine-fixes`, for LR's stutter and its drops
+to 30 in busy towns. Each fix was measured in Yusnaan's Reveler's Quarter
+before it went in, and each has its own switch in
+`addons\lr-engine-fixes\lr-engine-fixes.ini` (read at launch):
+
+- `TextureStreaming`: the game's dynamic DXT textures become plain default
+  ones with a system memory twin. Locks land in the twin and each level goes
+  up with `UpdateSurface` as it's unlocked, so the driver never waits on the
+  GPU mid-stream. The twin goes half a second after the last level.
+- `ShaderCache`: same bytecode, same shader object, no recompile. New ones go
+  into `shader-cache.bin`, and next launch they're made a few a frame behind
+  the logos and title screen. A non-Steam exe has no frame tick to spread them
+  over, so there they're all made at device creation.
+- `PerFrameRewrites`: one-level dynamic textures the render thread locks whole
+  every frame get `D3DLOCK_DISCARD`, so they don't wait on last frame's copy.
+- `FramePacing`: the limiter at `0x6C3040` waits for the next 59.94Hz step
+  after the elapsed time rounded up, so a 17ms frame is held to 33ms. A late
+  frame rounds down instead and goes out right away, with the leftover carried
+  into the next. The game clock still moves in whole ticks, so nothing timed
+  off it changes.
+- `GpuOverlap`: the limiter's two calls to the game's GPU wait (`0x696090`, a
+  spin on an event query until the GPU's idle) wait on the previous frame's
+  query instead. One frame of overlap, never more.
+
+With Savior's Patch in, each fix whose counterpart there is on (`StagingUpload`,
+`DiscardFix`, `ShaderThrottle`, `UnlockFramerate`, `GpuSyncSkip`) stands aside
+and says so in `lr-engine-fixes.log`. The limiter fixes check their bytes
+against the Steam `LRFF13.exe` first; the texture and shader fixes are plain
+D3D9.
+
+## Sharper Shadows (LR)
+
+A NovaFix add-on, `addon-src/lr-shadows`. The game draws its sun shadows into
+two 1024 R32F cascades and copies them into one 1024x2048 atlas with explicit
+rects. The add-on makes them `MapSize` (2048 by default, 4096 for big cards)
+and scales everything that assumes 1024 to match: the atlas `StretchRect`
+rects, the viewport and scissor the game sets on the maps, and their `Clear`
+rects. The game's own filter, split and fit are untouched. A soft PCSS filter,
+a wider split and the game's unused stable fit were all tried in game and
+dropped; the game's own look on bigger maps beat all three. With Savior's
+Patch in, the map size is left to its `ShadowMapRes` unless that's 1024.
+`addons\lr-shadows\lr-shadows.ini`, read at startup.
+
+## Ambient Occlusion (LR)
+
+A NovaFix add-on, `addon-src/lr-ao`. Horizon-style AO at half resolution off
+the game's own linear depth, blurred depth-aware and upsampled, then multiplied
+into the lit opaque colour right before the game's first colour resolve after
+the depth, so fog, glow and the shader land on top of it. Lit surfaces are
+spared and it fades in past a few metres from the camera, so Lightning's own
+cloth stays clean. It finds the depth both ways LR hands it over: an MSAA
+resolve when Savior's forces plain D3D9, or the prepass render target under
+D3D9Ex. The shader ships as source and `d3dcompiler_47` builds it at startup.
+Stands down if Savior's own AO is on. `addons\lr-ao\lr-ao.ini`, read live;
+F10 flips it.
 
 ## Audio Fix (XIII-2)
 

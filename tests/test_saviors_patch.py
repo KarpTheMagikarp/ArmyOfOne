@@ -1,10 +1,10 @@
 """
-Savior's Patch on Lightning Returns, which is the user's own download now.
+Savior's Patch on Lightning Returns, which the patcher doesn't offer any more:
+LR Engine Fixes is our own fix for the same stutter.
 
-Worth getting points at its page, the download goes in through the drawer like
-any mod that loads itself, and the row, the Settings drawer and Remove all go
-by what's beside LRFF13.exe. An install an earlier version's Apply put in is
-still listed and still comes off.
+Someone can still drop its download on the drawer like any mod that loads
+itself, and the Settings drawer and Remove go by what's beside LRFF13.exe. An
+install an earlier version's Apply put in is still listed and still comes off.
 """
 
 import json
@@ -46,15 +46,13 @@ def settings_shown(bridge) -> set:
     return {s["label"] for s in bridge.novafix_settings("lr", gaps=False)["settings"]} & THEIRS
 
 
-def test_it_is_worth_getting_and_nothing_of_it_ships():
+def test_it_is_not_offered_and_nothing_of_it_ships():
     games = json.loads((REPO / "ui" / "jobs.json").read_text(encoding="utf-8"))["games"]
-    row = next(j for g in games if g["id"] == "lr" for j in g["jobs"] if j["id"] == "saviors")
-    assert row["kind"] == "extra"
-    assert row["page"].startswith(
-        "https://www.nexusmods.com/lightningreturnsfinalfantasy13/mods/36")
+    assert not any(j["id"] == "saviors" for g in games if g["id"] == "lr" for j in g["jobs"])
+    # retired rather than gone, so an earlier install is still found and comes off
     patch = next(p for p in load_manifest(MANIFESTS / "ffxiii3.json").patches
                  if p.ui_job_id == "saviors")
-    assert patch.type == "nexus" and not patch.default_enabled and patch.in_mods
+    assert patch.retired and patch.type == "nexus" and not patch.default_enabled and patch.in_mods
     assert patch.expects == ["dinput8.dll"] and not patch.bundled_files
     assert not (REPO / "assets" / "mods" / "saviors-patch").exists()
 

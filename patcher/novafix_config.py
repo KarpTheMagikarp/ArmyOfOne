@@ -26,8 +26,8 @@ CONFIG_NAME = "NovaFix.ini"
 CONFIG_FILES = {
     "novafix": {"name": "NovaFix.ini", "comment": ";", "flat": False,
                 "owner": "NovaFix"},
-    # "dll" is what reads it. Savior's Patch is the user's own download now,
-    # so its rows wait for it (owner_in)
+    # "dll" is what reads it. Savior's Patch isn't offered any more, so its
+    # rows only show for someone who put it in by hand (owner_in)
     "saviors": {"name": "SaviorsPatch.ini", "comment": "#", "flat": True,
                 "owner": "Savior's Patch", "dll": "dinput8.dll"},
 }
@@ -396,9 +396,9 @@ def settings_for(game_id: str) -> list:
         else len(SECTION_ORDER), s.order))
 
 
-# settings that come from a mod other than NovaFix. LR is the only game with
-# one, because it is the only game whose fix for the thing NovaFix does not do
-# carries its own config file.
+# settings that come from a mod other than NovaFix. Only LR has one: Savior's
+# Patch, which isn't offered any more but still gets its rows when someone's
+# put it in by hand.
 EXTRA_SETTINGS = {"ffxiii3": SAVIORS_SETTINGS}
 
 
