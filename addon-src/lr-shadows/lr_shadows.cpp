@@ -403,7 +403,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
                               "Direct3DCreate9");
     bool ex = d3d9 && Hook((void*)GetProcAddress(d3d9, "Direct3DCreate9Ex"), (void*)HkCreate9Ex, &oCreate9Ex,
                            "Direct3DCreate9Ex");
-    if ((plain || ex) && !ApplyHooks("d3d9")) plain = ex = false;
+    if (plain || ex) ApplyHooks("d3d9");
     if (!plain && !ex) Log("couldn't reach d3d9, shadows are the game's");
     return TRUE;
 }

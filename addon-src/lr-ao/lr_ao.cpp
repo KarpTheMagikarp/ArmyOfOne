@@ -207,14 +207,18 @@ struct Entry {
 Entry g_entries[] = {{"Quad", "vs_3_0", nullptr}, {"Occlusion", "ps_3_0", nullptr},
                      {"Blur", "ps_3_0", nullptr}, {"Apply", "ps_3_0", nullptr}};
 // whoever gets here first compiles, the thread or the device setup. The thread
-// only claims it once d3dcompiler is loaded and signals the moment it's done
+// only claims it once d3dcompiler is loaded and found, and signals the moment it's done
 // rather than being waited out, since a thread's exit takes the loader lock too.
 // So a device made under that lock never waits on something that needs it
 LONG g_claimed = 0;
 HANDLE g_compiled = nullptr;
 
-void CompileWith(HMODULE lib) {
-    CompileFn compile = lib ? (CompileFn)(void*)GetProcAddress(lib, "D3DCompile") : nullptr;
+CompileFn FindCompiler() {
+    HMODULE lib = LoadLibraryW(L"d3dcompiler_47.dll");
+    return lib ? (CompileFn)(void*)GetProcAddress(lib, "D3DCompile") : nullptr;
+}
+
+void CompileWith(CompileFn compile) {
     if (!compile) {
         Log("no d3dcompiler_47.dll, AO is off");
         return;
@@ -223,9 +227,9 @@ void CompileWith(HMODULE lib) {
 }
 
 DWORD WINAPI CompileEarly(void*) {
-    HMODULE lib = LoadLibraryW(L"d3dcompiler_47.dll");
+    CompileFn compile = FindCompiler();
     if (InterlockedExchange(&g_claimed, 1) == 0) {
-        CompileWith(lib);
+        CompileWith(compile);
         SetEvent(g_compiled);
     }
     return 0;
@@ -233,7 +237,7 @@ DWORD WINAPI CompileEarly(void*) {
 
 bool BuildShaders(IDirect3DDevice9* dev) {
     DWORD start = GetTickCount();
-    if (InterlockedExchange(&g_claimed, 1) == 0) CompileWith(LoadLibraryW(L"d3dcompiler_47.dll"));
+    if (InterlockedExchange(&g_claimed, 1) == 0) CompileWith(FindCompiler());
     else WaitForSingleObject(g_compiled, INFINITE);
     auto code = [](int i) { return g_entries[i].code ? (const DWORD*)g_entries[i].code->GetBufferPointer() : nullptr; };
     bool ok = code(0) && code(1) && code(2) && code(3) && SUCCEEDED(dev->CreateVertexShader(code(0), &g_quad)) &&
@@ -730,7 +734,8 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     void* createEx = d3d9 ? (void*)GetProcAddress(d3d9, "Direct3DCreate9Ex") : nullptr;
     bool plain = create && Hook(create, (void*)HkCreate9, &oCreate9, "Direct3DCreate9");
     bool ex = createEx && Hook(createEx, (void*)HkCreate9Ex, &oCreate9Ex, "Direct3DCreate9Ex");
-    if ((plain || ex) && !ApplyHooks("d3d9")) plain = ex = false;
+    // a batch that's only partly in still has one door open, and its log line says which
+    if (plain || ex) ApplyHooks("d3d9");
     if (!plain && !ex) {
         Log("couldn't reach d3d9, AO is off");
         return TRUE;

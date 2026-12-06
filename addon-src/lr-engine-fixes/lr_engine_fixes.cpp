@@ -847,12 +847,15 @@ void SetupDevice(IDirect3DDevice9* dev) {
         g_shaderCache = Hook(vt[91], (void*)HkCreateVs, &oCreateVs, "CreateVertexShader") &&
                         Hook(vt[106], (void*)HkCreatePs, &oCreatePs, "CreatePixelShader");
     }
-    Hook(vt[16], (void*)HkReset, &oReset, "Reset");
+    // the retire list holds default pool textures and the overlap holds a query,
+    // and both have to let go before a Reset or the Reset fails
+    bool reset = Hook(vt[16], (void*)HkReset, &oReset, "Reset");
     IDirect3DDevice9Ex* ex = nullptr;
     if (SUCCEEDED(dev->QueryInterface(IID_IDirect3DDevice9Ex, (void**)&ex)) && ex) {
-        Hook(vt[132], (void*)HkResetEx, &oResetEx, "ResetEx");
+        reset &= Hook(vt[132], (void*)HkResetEx, &oResetEx, "ResetEx");
         ex->Release();
     }
+    if (!reset) g_streaming = g_overlap = false;
     if (!ApplyHooks("device")) {
         // MinHook stops at the first one that fails, so which features are whole is
         // anyone's guess. Every detour passes straight through with its flag off
@@ -1019,7 +1022,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
                               "Direct3DCreate9");
     bool ex = d3d9 && Hook((void*)GetProcAddress(d3d9, "Direct3DCreate9Ex"), (void*)HkCreate9Ex, &oCreate9Ex,
                            "Direct3DCreate9Ex");
-    if ((plain || ex) && !ApplyHooks("d3d9")) plain = ex = false;
+    if (plain || ex) ApplyHooks("d3d9");
     if (!plain && !ex) Log("couldn't reach d3d9, everything's off this run");
     return TRUE;
 }
