@@ -8,6 +8,7 @@ a job with no patch behind it reports unsupported instead of success.
 """
 
 import fnmatch
+import re
 import shutil
 from pathlib import Path
 from typing import Callable
@@ -73,21 +74,26 @@ def _row_outcome(outcomes: list) -> dict:
     went = [p.label for p, e in parts if e["status"] == PatchStatus.APPLIED]
     would = [p.label for p, e in parts if e["status"] == PatchStatus.WOULD_APPLY]
     if not whole["ok"]:
+        # a ReShade of somebody else's costs the preset, and the row stays
+        # SKIPPED like it is on the other two games, saying what is in
         if parts and all(e["ok"] for _, e in parts) and whole["status"] == PatchStatus.SKIPPED:
-            # a ReShade of somebody else's costs the preset, which the row says,
-            # but the rest of the look is in, so it isn't a failed run
-            row["ok"] = True
             news = (f"{said(went)} went in anyway." if went
                     else f"{said(would)} would go in." if would
                     else f"{said([p.label for p, _ in parts])} are in.")
             row["detail"] = f"{(whole['detail'] or '').rstrip('.')}. {news}" \
                 if whole["detail"] else news
         return row
-    # all of it in: the row says what its patch said, unless the patch was
-    # already in and a part is what this run put in
+    # a part waiting on the player is what the row is waiting on
+    waiting = next((e for _, e in parts if e["waiting"]), None)
+    if waiting is not None:
+        return dict(waiting, jobId=whole["jobId"])
+    # all of it in: the row says what its patch said, and on a patch already
+    # in, what this run put in after whatever else the patch had to say
     if whole["status"] == PatchStatus.ALREADY_APPLIED and (went or would):
         row["status"] = PatchStatus.APPLIED if went else PatchStatus.WOULD_APPLY
-        row["detail"] = f"{said(went)} went in." if went else f"{said(would)} would go in."
+        rest = re.sub(r"^\s*already applied\b[\s,.;:]*", "", whole["detail"] or "", flags=re.I)
+        news = f"{said(went)} went in." if went else f"{said(would)} would go in."
+        row["detail"] = f"{rest[:1].upper()}{rest[1:].rstrip('.')}. {news}" if rest else news
     elif went and whole["status"] != PatchStatus.APPLIED:
         row["status"] = PatchStatus.APPLIED
     return row
@@ -2192,8 +2198,14 @@ class UiBridge:
         recorded = load_state(state_path_for(manifest.game_id))["applied_patches"]
         install_dir = self.install_dir(ui_game_id) if any(
             p.id not in recorded and p.bundled_files for p in listed) else None
-        return [p for p in listed if p.id in recorded
-                or (install_dir is not None and installed_on_disk(install_dir, p))]
+
+        def there(p):
+            return p.id in recorded or (install_dir is not None and installed_on_disk(install_dir, p))
+
+        # a row's parts went in under its name, so they're listed under it even
+        # with the patch itself left out, or they'd have no Remove
+        return [p for p in listed if there(p) or any(
+            there(q) for q in manifest.patches if q.part_of == p.id)]
 
     def extra_rows(self, ui_game_id: str) -> list:
         """
@@ -2208,8 +2220,18 @@ class UiBridge:
         recorded = load_state(state_path_for(manifest.game_id))["applied_patches"] \
             if manifest else {}
         rows = []
+        from patcher.engine import installed_on_disk
+
         for patch in self.extras_in(ui_game_id):
             record = recorded.get(patch.id) or {}
+            if patch.id not in recorded and install_dir is not None \
+                    and not installed_on_disk(install_dir, patch):
+                # only its parts are in, the patch left out for somebody else's
+                parts = [q.label for q in manifest.patches if q.part_of == patch.id]
+                rows.append({"name": patch.label, "kind": "patch", "jobId": patch.ui_job_id,
+                             "files": [], "about": f"{' and '.join(parts)}, without the preset",
+                             "warn": "", "managed": True})
+                continue
             home = install_dir / (record.get("dir") or patch.install_relative_path or ".") \
                 if install_dir else None
             targets = [s["target"] for s in patch.bundled_files] or list(record.get("files") or [])
@@ -2298,7 +2320,9 @@ class UiBridge:
         for each in [*parts, patch]:
             record = load_state(state_path)["applied_patches"].get(each.id)
             if record is None:
-                if each is not patch and not installed_on_disk(install_dir, each):
+                # never adopted unless it's ours on the disk: the patch may be on
+                # this row only for its parts, beside a ReShade that isn't ours
+                if not installed_on_disk(install_dir, each):
                     continue
                 record = self._adopt(install_dir, each, state_path)
             done = revert_patch(install_dir, manifest, each, state_path)

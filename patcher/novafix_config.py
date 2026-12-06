@@ -34,10 +34,10 @@ CONFIG_FILES = {
     # own ini from its folder under NovaFix's add-ons, and its rows show while
     # its module is in there
     "lrshadows": {"name": "lr-shadows.ini", "comment": ";", "flat": False,
-                  "owner": "Fabula-Lous Shader", "addon": "lr-shadows",
+                  "owner": "Sharper Shadows", "addon": "lr-shadows",
                   "module": "lr_shadows.asi"},
     "lrao": {"name": "lr-ao.ini", "comment": ";", "flat": False,
-             "owner": "Fabula-Lous Shader", "addon": "lr-ao", "module": "lr_ao.asi"},
+             "owner": "Ambient Occlusion", "addon": "lr-ao", "module": "lr_ao.asi"},
 }
 
 

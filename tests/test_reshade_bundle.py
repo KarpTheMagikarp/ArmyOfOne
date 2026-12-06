@@ -297,7 +297,9 @@ def test_someone_elses_reshade_there_leaves_it_out_whole(each):
     assert sorted(p.name for p in home.iterdir()) == ["ReShade.ini", "d3d9.dll"]
     assert (home / "d3d9.dll").read_bytes() == BUILD
     assert (home / "ReShade.ini").read_bytes() == theirs
-    assert installed_row(bridge, game) is None
+    # on LR the row's shadows and AO went in all the same, listed to come off
+    row = installed_row(bridge, game)
+    assert row is None if game != "lr" else row["files"] == []
 
 
 def test_installed_lists_it_and_remove_takes_every_file_off(each):
@@ -850,7 +852,9 @@ def test_a_drawer_reshade_of_the_same_build_keeps_apply_off_it(each):
     assert result["status"] == PatchStatus.SKIPPED and "from the Mods drawer" in result["detail"]
     assert {p.relative_to(home).as_posix(): p.read_bytes()
             for p in home.rglob("*") if p.is_file()} == before
-    assert [m["kind"] for m in bridge.list_addons(game)["mods"]] == ["loader"]
+    # LR's row put its shadows and AO in beside the drawer's ReShade, and lists them
+    assert [m["kind"] for m in bridge.list_addons(game)["mods"]] == \
+        (["loader", "patch"] if game == "lr" else ["loader"])
 
 
 def test_ours_with_its_record_gone_is_still_listed_and_comes_off(each):
@@ -1730,17 +1734,26 @@ def test_someone_elses_reshade_on_lr_still_lets_the_shadows_and_ao_in(lr):
 
     assert row["status"] == PatchStatus.SKIPPED and "isn't this app's" in row["detail"]
     assert row["detail"].endswith("Sharper Shadows and Ambient Occlusion went in anyway.")
-    # the rest of the look is in, so the run isn't a failed one
-    assert row["ok"]
+    # SKIPPED like it is on the other two games, so the UI never counts it as applied
+    assert not row["ok"]
     assert (home / "d3d9.dll").read_bytes() == BUILD
     assert (addons / "lr-shadows" / "lr_shadows.asi").is_file()
     assert (addons / "lr-ao" / "lr_ao.asi").is_file()
     # the row isn't DONE while the preset is out, so it's still there to apply,
     # and the next Apply says what's in rather than that it went in again
     assert "reshade" not in bridge.scan("lr")["applied"]
-    again = bridge.apply("lr", ["reshade"])
-    assert again["ok"]
-    assert again["results"][0]["detail"].endswith("Sharper Shadows and Ambient Occlusion are in.")
+    again = bridge.apply("lr", ["reshade"])["results"][0]
+    assert again["detail"].endswith("Sharper Shadows and Ambient Occlusion are in.")
+
+    # and they're under Installed, to come off without touching that ReShade
+    row = installed_row(bridge, "lr")
+    assert row["name"] == NAME and row["about"] == \
+        "Sharper Shadows and Ambient Occlusion, without the preset"
+    done = bridge.remove_addon("lr", NAME, "patch")
+    assert done["ok"], done
+    assert not (addons / "lr-shadows").exists() and not (addons / "lr-ao").exists()
+    assert (home / "d3d9.dll").read_bytes() == BUILD
+    assert installed_row(bridge, "lr") is None
 
 
 def test_a_part_taken_out_by_hand_brings_the_row_back(lr):
@@ -1809,3 +1822,30 @@ def test_a_part_has_to_ride_its_row_exactly(tmp_path, change, said):
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match=said):
         load_manifest(path)
+
+
+def test_a_part_put_back_keeps_what_the_preset_had_to_say():
+    from patcher.bridge import _row_outcome
+    from patcher.manifest import Patch
+
+    def patch(pid, label, part_of=None):
+        return Patch(id=pid, label=label, type="bundled_install", default_enabled=True,
+                     ui_job_id="reshade", part_of=part_of)
+
+    def event(status, detail="", ok=True, waiting=False):
+        return {"type": "job", "jobId": "reshade", "state": "done", "status": status,
+                "ok": ok, "waiting": waiting, "detail": detail, "pageUrl": None}
+
+    whole = (patch("install_reshade", NAME),
+             event(PatchStatus.ALREADY_APPLIED, "already applied. Set Renderer back to "
+                                                "Automatic in Settings for it to load."))
+    ao = patch("install_lr_ao", "Ambient Occlusion", "install_reshade")
+    row = _row_outcome([(ao, event(PatchStatus.APPLIED)), whole])
+    assert row["status"] == PatchStatus.APPLIED
+    assert row["detail"] == ("Set Renderer back to Automatic in Settings for it to load. "
+                             "Ambient Occlusion went in.")
+
+    # a part waiting on the player is what the row is waiting on
+    held = event(PatchStatus.BLOCKED, "close the game first", ok=False, waiting=True)
+    row = _row_outcome([(ao, held), whole])
+    assert row["waiting"] and row["detail"] == "close the game first"
