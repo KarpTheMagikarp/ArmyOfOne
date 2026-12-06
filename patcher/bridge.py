@@ -46,6 +46,40 @@ WAITING_STATUSES = {
 UNSUPPORTED = "unsupported"
 
 
+def _row_outcome(outcomes: list) -> dict:
+    """
+    one row's done event out of its patch and that patch's parts, as
+    [(patch, event)]. The row is its patch: a part going in can't make a
+    skipped preset read DONE, so it's said instead, and a part that broke
+    is the row's failure, since the row promised all of it
+    """
+    if len(outcomes) == 1:
+        return outcomes[0][1]
+    whole = next((e for p, e in outcomes if p.part_of is None), outcomes[-1][1])
+    parts = [(p, e) for p, e in outcomes if e is not whole]
+    row = dict(whole)
+    broke = [(p, e) for p, e in parts
+             if not e["ok"] and not e["waiting"] and e["status"] != PatchStatus.SKIPPED]
+    if broke:
+        said = " ".join(f"{p.label}: {e['detail'] or 'failed'}".rstrip(".") + "."
+                        for p, e in broke)
+        row.update(status=PatchStatus.FAILED, ok=False, waiting=False,
+                   detail=f"{said} {whole['detail']}".strip() if not whole["ok"] else said)
+        return row
+    went = [p.label for p, e in parts if e["ok"]]
+    if not whole["ok"]:
+        if went:
+            joined = " and ".join(went)
+            row["detail"] = f"{(whole['detail'] or '').rstrip('.')}. {joined} went in anyway." \
+                if whole["detail"] else f"{joined} went in."
+        return row
+    # all of it in: the row says what its patch said, the parts' file lists
+    # are what Mods and the log are for
+    if any(e["status"] == PatchStatus.APPLIED for _, e in outcomes):
+        row["status"] = PatchStatus.APPLIED
+    return row
+
+
 def _voices_said(sets) -> str:
     sets = sorted(set(sets))
     if sets == ["c", "u"]:
@@ -1360,8 +1394,13 @@ class UiBridge:
                     "supported": supported, "applied": [], "error": resolution.error}
 
         status = scan_patch_status(resolution.install_dir, manifest, state_path_for(manifest.game_id))
-        applied = [p.ui_job_id for p in manifest.patches
-                   if p.ui_job_id and status.get(p.id, False)]
+        # a row with parts is in once all of it is, so a part taken off by hand
+        # brings the row back to be applied
+        rows: dict = {}
+        for p in manifest.patches:
+            if p.ui_job_id:
+                rows.setdefault(p.ui_job_id, []).append(status.get(p.id, False))
+        applied = [job for job, states in rows.items() if all(states)]
         try:
             from patcher.engine import held_off
 
@@ -2233,19 +2272,34 @@ class UiBridge:
             return {"ok": False, "error": f"{name} isn't in."}
         # so what comes off is what's there, under the names the record has
         self.rename_presets(ui_game_id)
+        from patcher.engine import installed_on_disk
+
         state_path = state_path_for(manifest.game_id)
-        record = load_state(state_path)["applied_patches"].get(patch.id)
-        if record is None:
-            record = self._adopt(install_dir, patch, state_path)
-        done = revert_patch(install_dir, manifest, patch, state_path)
-        if not done.ok:
-            return {"ok": False, "error": done.detail}
-        where = install_dir / (record.get("dir") or patch.install_relative_path or ".")
-        # ReShade writes its .ini back on every exit, so that one usually stays,
-        # and after an update it's under shipped rather than files
-        shipped = record.get("shipped") if isinstance(record.get("shipped"), dict) else {}
-        stayed = sorted({Path(f).name for f in [*record.get("files", []), *shipped]
-                         if f not in done.removed and (where / f).is_file()})
+        # its parts went in on its row, so they come off with it, the patch first
+        # so a part that won't come off doesn't leave half the row's look behind
+        parts = [p for p in manifest.patches if p.part_of == patch.id]
+        stayed = []
+        for each in [patch, *parts]:
+            record = load_state(state_path)["applied_patches"].get(each.id)
+            if record is None:
+                if each is not patch and not installed_on_disk(install_dir, each):
+                    continue
+                record = self._adopt(install_dir, each, state_path)
+            done = revert_patch(install_dir, manifest, each, state_path)
+            if not done.ok:
+                return {"ok": False, "error": done.detail}
+            where = install_dir / (record.get("dir") or each.install_relative_path or ".")
+            # ReShade writes its .ini back on every exit, so that one usually stays,
+            # and after an update it's under shipped rather than files
+            shipped = record.get("shipped") if isinstance(record.get("shipped"), dict) else {}
+            stayed += sorted({Path(f).name for f in [*record.get("files", []), *shipped]
+                              if f not in done.removed and (where / f).is_file()})
+            # a part's folder under NovaFix's add-ons is only ever its own
+            if each is not patch and where != install_dir:
+                try:
+                    where.rmdir()
+                except OSError:
+                    pass
         if not stayed:
             return {"ok": True, "message": f"Every file {name} put in is gone."}
         return {"ok": True, "message": f"{' and '.join(stayed)} changed since it went in, so "
@@ -4574,6 +4628,22 @@ class UiBridge:
         ordered = [p for p in manifest.patches if p.ui_job_id in requested]
         known = {p.ui_job_id for p in ordered}
         results = []
+        # a row can be a patch and its parts, so it starts with the first of
+        # them and finishes, once, with the last
+        pending: dict = {}
+        for p in ordered:
+            pending[p.ui_job_id] = pending.get(p.ui_job_id, 0) + 1
+        gathered: dict = {}
+        started: set = set()
+
+        def settle(patch, event):
+            if event is not None:
+                gathered.setdefault(patch.ui_job_id, []).append((patch, event))
+            pending[patch.ui_job_id] -= 1
+            if pending[patch.ui_job_id] == 0 and gathered.get(patch.ui_job_id):
+                row = _row_outcome(gathered.pop(patch.ui_job_id))
+                emit(row)
+                results.append(row)
 
         for job_id in requested:
             if job_id not in known:
@@ -4592,7 +4662,9 @@ class UiBridge:
                 emit({"type": "finished", "ok": False, "applied": 0,
                       "failed": 0, "error": "stopped"})
                 return {"ok": False, "error": "stopped"}
-            emit({"type": "job", "jobId": patch.ui_job_id, "state": "run"})
+            if patch.ui_job_id not in started:
+                started.add(patch.ui_job_id)
+                emit({"type": "job", "jobId": patch.ui_job_id, "state": "run"})
 
             # byte-level progress for this patch. the throttle in download.py
             # has already collapsed the flood, so this is a handful of events
@@ -4633,12 +4705,12 @@ class UiBridge:
                     "detail": write_failure(e, resolution.install_dir),
                     "pageUrl": None,
                 }
-                emit(event)
-                results.append(event)
+                settle(patch, event)
                 continue
 
             result = next((r for r in batch if r.patch_id == patch.id), None)
             if result is None:
+                settle(patch, None)
                 continue
             if self._log is not None:
                 self._log.info("patch %s -> %s (%s)", result.patch_id, result.status, result.detail)
@@ -4663,8 +4735,7 @@ class UiBridge:
                 # where the user has to go when we could not finish it for them
                 "pageUrl": result.page_url,
             }
-            emit(event)
-            results.append(event)
+            settle(patch, event)
 
         # so Steam's own Play starts the game the way our Launch does, and the
         # first launch after Apply isn't Square Enix's settings window, nor

@@ -30,6 +30,14 @@ CONFIG_FILES = {
     # rows only show for someone who put it in by hand (owner_in)
     "saviors": {"name": "SaviorsPatch.ini", "comment": "#", "flat": True,
                 "owner": "Savior's Patch", "dll": "dinput8.dll"},
+    # LR's look add-ons, which went in with the Fabula-Lous row. Each reads its
+    # own ini from its folder under NovaFix's add-ons, and its rows show while
+    # its module is in there
+    "lrshadows": {"name": "lr-shadows.ini", "comment": ";", "flat": False,
+                  "owner": "Fabula-Lous Shader", "addon": "lr-shadows",
+                  "module": "lr_shadows.asi"},
+    "lrao": {"name": "lr-ao.ini", "comment": ";", "flat": False,
+             "owner": "Fabula-Lous Shader", "addon": "lr-ao", "module": "lr_ao.asi"},
 }
 
 
@@ -41,6 +49,9 @@ def owner_in(install_dir: Path, proxy_relative_dir: str, which: str) -> bool:
     for a mod that isn't there is one we'd report saved that nothing reads
     """
     spec = CONFIG_FILES[which]
+    if spec.get("module"):
+        return (config_path(install_dir, proxy_relative_dir, which).parent
+                / spec["module"]).is_file()
     if not spec.get("dll"):
         return True
     try:
@@ -396,10 +407,49 @@ def settings_for(game_id: str) -> list:
         else len(SECTION_ORDER), s.order))
 
 
-# settings that come from a mod other than NovaFix. Only LR has one: Savior's
-# Patch, which isn't offered any more but still gets its rows when someone's
-# put it in by hand.
-EXTRA_SETTINGS = {"ffxiii3": SAVIORS_SETTINGS}
+# LR's look, under one preset like the other two games' Quality rows. Extreme
+# is the shadow row's alone: four times High's shadow pixels is a choice to
+# make, not one Auto makes for anyone. Low is the game's own shadows
+LR_LOOK_SETTINGS = (
+    _preset("lrshadows", (
+        ("Low", (("MapSize", "1024"), ("AmbientOcclusion", "Off"))),
+        ("Medium", (("MapSize", "2048"), ("AmbientOcclusion", "Off"))),
+        ("High", (("MapSize", "2048"), ("AmbientOcclusion", "On"))),
+    ), defaults=(("MapSize", "2048"), ("AmbientOcclusion", "On"))),
+    Setting("Quality", "MapSize", "Shadow Quality", "choice", ("1024", "2048", "4096"),
+            labels=("Game's Own", "High", "Extreme"), file="lrshadows", ini_section="Shadows",
+            note="Sharper sun shadows the higher you go. Takes effect next launch.",
+            warn=(("4096", "Extreme draws four times High's shadow pixels. A card without "
+                            "the memory for it stays on High."),)),
+    _combo("Quality", "AmbientOcclusion", "Ambient Occlusion", (
+        ("On", (("Enabled", "1"),)),
+        ("Off", (("Enabled", "0"),)),
+    ), file="lrao", ini_section="AO",
+        note="Soft shadows in corners and where things meet the ground. F10 flips it in game."),
+)
+
+# settings that come from a mod other than NovaFix, all on LR: its look's
+# add-ons, and Savior's Patch, which isn't offered any more but still gets its
+# rows when someone's put it in by hand.
+EXTRA_SETTINGS = {"ffxiii3": LR_LOOK_SETTINGS + SAVIORS_SETTINGS}
+
+
+def shown_settings(install_dir: Path, proxy_relative_dir: str, game_id: str) -> list:
+    """
+    the rows whose mod is in. Two mods can both bring a row by one name, LR's
+    look and Savior's Patch each a Graphics Preset, and the drawer keys rows
+    by section and name, so the one listed later keeps it: Savior's, which
+    someone only has by putting it in themselves
+    """
+    rows = settings_for(game_id)
+    owned = {which: owner_in(install_dir, proxy_relative_dir, which)
+             for which in {s.file for s in rows}}
+    kept: dict = {}
+    for s in rows:
+        if owned[s.file]:
+            kept.pop((s.section, s.key), None)
+            kept[(s.section, s.key)] = s
+    return [s for s in rows if kept.get((s.section, s.key)) is s]
 
 
 def config_path(install_dir: Path, proxy_relative_dir: str,
@@ -409,9 +459,13 @@ def config_path(install_dir: Path, proxy_relative_dir: str,
 
     Both of LR's land in the same folder, because NovaFix's d3d9.dll and
     Savior's dinput8.dll are both beside LRFF13.exe. On XIII and XIII-2 the
-    proxy folder is deeper than the game root and only NovaFix is there.
+    proxy folder is deeper than the game root and only NovaFix is there. An
+    add-on's is in its own folder under whichever add-ons folder NovaFix reads.
     """
-    return Path(install_dir) / proxy_relative_dir / CONFIG_FILES[which]["name"]
+    spec = CONFIG_FILES[which]
+    if spec.get("addon"):
+        return resolve_addons_dir(Path(install_dir) / proxy_relative_dir) / spec["addon"] / spec["name"]
+    return Path(install_dir) / proxy_relative_dir / spec["name"]
 
 
 # a game switch takes its first look at NovaFix.ini on a thread of its own while
@@ -598,10 +652,7 @@ def current(install_dir: Path, proxy_relative_dir: str, game_id: str) -> dict:
     a value we have no entry for comes back as None, which the UI shows as
     "NovaFix default" rather than inventing a value to display.
     """
-    settings = settings_for(game_id)
-    owned = {which: owner_in(install_dir, proxy_relative_dir, which)
-             for which in {s.file for s in settings}}
-    settings = [s for s in settings if owned[s.file]]
+    settings = shown_settings(install_dir, proxy_relative_dir, game_id)
     wanted = {s.file for s in settings}
     paths = {which: config_path(install_dir, proxy_relative_dir, which)
              for which in wanted}
@@ -633,8 +684,24 @@ def current(install_dir: Path, proxy_relative_dir: str, game_id: str) -> dict:
         "files": [{"id": which, "name": CONFIG_FILES[which]["name"],
                    "path": str(path), "exists": path.is_file()}
                   for which, path in sorted(paths.items())],
-        "settings": [_with_auto(dict(s.as_dict(), value=value_of(s))) for s in settings],
+        "settings": [_with_auto(_shown_only(dict(s.as_dict(), value=value_of(s)), settings))
+                     for s in settings],
     }
+
+
+def _shown_only(row: dict, settings: list) -> dict:
+    """
+    a preset's tiers cut down to the rows on show. LR's spans two add-ons'
+    files, and a tier still naming a row whose add-on is gone would have Save
+    send a setting Apply has to refuse, and refuse the rest of the save with it
+    """
+    if row["kind"] != "preset":
+        return row
+    shown = {s.key for s in settings if s.section == row["section"]}
+    row["presets"] = {tier: {k: v for k, v in picks.items() if k in shown}
+                      for tier, picks in row["presets"].items()}
+    row["defaults"] = {k: v for k, v in row["defaults"].items() if k in shown}
+    return row
 
 
 PRESET_MARK = "graphics-preset.json"
@@ -691,7 +758,11 @@ def apply_changes(install_dir: Path, proxy_relative_dir: str, game_id: str,
     this file is read by someone else's parser, and a bad value there is their
     crash to debug and our fault.
     """
+    shown = {(s.section, s.key): s
+             for s in shown_settings(install_dir, proxy_relative_dir, game_id)}
+    # a row whose mod isn't in still has to be refused by name, not as unknown
     allowed = {(s.section, s.key): s for s in settings_for(game_id)}
+    allowed.update(shown)
     cleaned: dict = {}
     rejected = []
     owned = {}

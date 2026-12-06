@@ -49,8 +49,9 @@ def sha(data: bytes) -> str:
 
 
 def the_patch(manifest="ffxiii"):
+    # the row's own patch, not one of LR's parts on the same row
     return next(p for p in load_manifest(REPO / "manifests" / f"{manifest}.json").patches
-                if p.ui_job_id == "reshade")
+                if p.ui_job_id == "reshade" and p.part_of is None)
 
 
 def shipped(game: str = "ff13") -> bytes:
@@ -174,6 +175,9 @@ def build(tmp_path, monkeypatch, game: str):
     payload = tmp_path / "payload"
     shutil.copytree(BUNDLE, payload / "assets" / "mods" / "reshade",
                     ignore=shutil.ignore_patterns("*.dll", "*.png"))
+    # LR's row brings its two add-ons too, which ship as they are
+    for addon in ("lr-shadows", "lr-ao"):
+        shutil.copytree(REPO / "assets" / "mods" / addon, payload / "assets" / "mods" / addon)
     (payload / "assets" / "mods" / "reshade" / "d3d9.dll").write_bytes(OURS)
     for name in ("AreaTex.png", "SearchTex.png"):
         (payload / "assets" / "mods" / "reshade" / "reshade-shaders" / "Textures" / name) \
@@ -226,14 +230,16 @@ def installed_row(bridge, game="ff13"):
 
 
 @pytest.mark.parametrize("game", list(GAMES))
-def test_every_game_offers_it_unticked_in_apply(game):
+def test_every_game_offers_it_in_apply_ticked_only_where_it_is_the_whole_look(game):
+    """on LR the row is the preset, the bigger shadow maps and the AO, so it's on"""
     jobs = json.loads((REPO / "ui" / "jobs.json").read_text(encoding="utf-8"))
     entry = next(g for g in jobs["games"] if g["id"] == game)
     job = next(j for j in entry["jobs"] if j["id"] == "reshade")
-    assert job["kind"] == "optional" and job["default"] is False
+    look = game == "lr"
+    assert job["kind"] == "optional" and job["default"] is look
     assert "page" not in job, "nothing to download, so nothing to open"
     patch = the_patch(GAMES[game][0])
-    assert patch.type == "bundled_install" and patch.in_mods and not patch.default_enabled
+    assert patch.type == "bundled_install" and patch.in_mods and patch.default_enabled is look
     assert "install_novafix" in patch.requires
 
 
@@ -257,8 +263,11 @@ def test_the_other_two_ship_xiiis_bundle_beside_their_own_novafix(manifest):
     assert {k: v for k, v in theirs.items() if k not in ("source", "sha256")} == \
         {k: v for k, v in mine.items() if k not in ("source", "sha256")}
     assert ours.install_relative_path == patches["install_novafix"].install_relative_path
-    assert (ours.label, ours.requires, ours.player_note) == (xiii.label, xiii.requires,
-                                                             xiii.player_note)
+    assert (ours.label, ours.requires) == (xiii.label, xiii.requires)
+    # LR's row is its whole look, and says so in one sentence more
+    said = ours.player_note.replace(" On Lightning Returns it also brings sharper shadows and "
+                                    "ambient occlusion.", "")
+    assert said == xiii.player_note
 
 
 def test_apply_puts_it_where_novafix_loads_it(each):
@@ -1686,3 +1695,70 @@ def test_agx_reads_back_what_it_shows():
                             for a in apply(into, light)])
         worst = max(worst, max(abs(x - min(max(y, floor), top)) for x, y in zip(again, shown)))
     assert worst * 255 < 1.0
+
+
+@pytest.fixture
+def lr(tmp_path, monkeypatch):
+    bridge, home, _ = build(tmp_path, monkeypatch, "lr")
+    return bridge, home, home.parent / "addons"
+
+
+def test_lrs_row_is_its_whole_look_going_in_as_one(lr):
+    """the preset, the bigger shadow maps and the AO, under one row that runs and finishes once"""
+    bridge, home, addons = lr
+    events = []
+    done = bridge.apply("lr", ["reshade"], on_event=events.append)
+
+    assert done["ok"], done
+    rows = [e for e in events if e.get("type") == "job"]
+    assert [(e["jobId"], e["state"]) for e in rows] == [("reshade", "run"), ("reshade", "done")]
+    assert rows[-1]["status"] == PatchStatus.APPLIED
+    assert rows[-1]["detail"] == "installed 15 files into ReShade"
+    assert (home / "d3d9.dll").read_bytes() == OURS
+    assert (addons / "lr-shadows" / "lr_shadows.asi").is_file()
+    assert (addons / "lr-ao" / "lr_ao.asi").is_file()
+    assert "reshade" in bridge.scan("lr")["applied"]
+
+
+def test_someone_elses_reshade_on_lr_still_lets_the_shadows_and_ao_in(lr):
+    """they're NovaFix add-ons, so a ReShade that isn't ours only costs the preset"""
+    bridge, home, addons = lr
+    home.mkdir()
+    (home / "d3d9.dll").write_bytes(BUILD)
+
+    row = bridge.apply("lr", ["reshade"])["results"][0]
+
+    assert row["status"] == PatchStatus.SKIPPED and "isn't this app's" in row["detail"]
+    assert row["detail"].endswith("Sharper Shadows and Ambient Occlusion went in anyway.")
+    assert (home / "d3d9.dll").read_bytes() == BUILD
+    assert (addons / "lr-shadows" / "lr_shadows.asi").is_file()
+    assert (addons / "lr-ao" / "lr_ao.asi").is_file()
+    # the row isn't DONE while the preset is out, so it's still there to apply
+    assert "reshade" not in bridge.scan("lr")["applied"]
+
+
+def test_a_part_taken_out_by_hand_brings_the_row_back(lr):
+    bridge, home, addons = lr
+    bridge.apply("lr", ["reshade"])
+    shutil.rmtree(addons / "lr-ao")
+    assert "reshade" not in bridge.scan("lr")["applied"]
+
+    assert bridge.apply("lr", ["reshade"])["ok"]
+    assert (addons / "lr-ao" / "lr_ao.asi").is_file()
+    assert "reshade" in bridge.scan("lr")["applied"]
+
+
+def test_remove_on_lr_takes_the_shadows_and_ao_with_it(lr):
+    bridge, home, addons = lr
+    bridge.apply("lr", ["reshade"])
+    # Settings writes into them, and a player's choice stays like ReShade.ini does
+    (addons / "lr-ao" / "lr-ao.ini").write_text("[AO]\nEnabled=0\n")
+
+    done = bridge.remove_addon("lr", NAME, "patch")
+
+    assert done["ok"], done
+    assert done["message"] == "lr-ao.ini changed since it went in, so it stays."
+    assert not home.exists()
+    assert not (addons / "lr-shadows").exists()
+    assert sorted(p.name for p in (addons / "lr-ao").iterdir()) == ["lr-ao.ini"]
+    assert "reshade" not in bridge.scan("lr")["applied"]

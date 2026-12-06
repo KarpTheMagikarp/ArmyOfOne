@@ -50,6 +50,10 @@ class Patch:
     notes: str | None = None          # developer documentation, NEVER shown to a player
     player_note: str | None = None    # user facing, shown for manual patches
     ui_job_id: str | None = None  # which job in ui/jobs.json this patch backs, if any
+    # the patch this one rides along with: same row, run in the same Apply,
+    # taken off by that one's Remove. The row reads as that patch with its
+    # parts' outcomes folded in
+    part_of: str | None = None
     # for a mod whose installer asks what to install. the mod's own menu is a
     # tree because cmd can only ask one question at a time; these are what it
     # is really asking, which is a set of independent on/off choices.
@@ -192,12 +196,34 @@ def load_manifest(path: str | Path) -> GameManifest:
             notes=p.get("notes"),
             player_note=p.get("player_note"),
             ui_job_id=p.get("ui_job_id"),
+            part_of=p.get("part_of"),
             in_mods=bool(p.get("in_mods")),
             retired=bool(p.get("retired")),
             recipes=[str(r) for r in p.get("recipes", [])],
             download_names=[str(n) for n in p.get("download_names", [])],
             download_sizes={str(k): int(v) for k, v in (p.get("download_sizes") or {}).items()},
         ))
+
+    # a part shares its patch's row, so a row two patches claim is one patch
+    # and its parts, never two patches competing for the same name
+    by_id = {p.id: p for p in patches}
+    for patch in patches:
+        if patch.part_of is None:
+            continue
+        whole = by_id.get(patch.part_of)
+        if whole is None or whole.part_of is not None:
+            raise ValueError(f"{patch.id!r} is part of {patch.part_of!r}, which isn't a patch "
+                             "of its own here")
+        if patch.ui_job_id != whole.ui_job_id or patch.in_mods:
+            raise ValueError(f"{patch.id!r} has to sit on {whole.id!r}'s row and stay out of "
+                             "Mods, whose Remove for that row takes it too")
+    rows: dict = {}
+    for patch in patches:
+        if patch.ui_job_id and patch.part_of is None:
+            if patch.ui_job_id in rows:
+                raise ValueError(f"{rows[patch.ui_job_id]!r} and {patch.id!r} both claim the "
+                                 f"{patch.ui_job_id!r} row")
+            rows[patch.ui_job_id] = patch.id
 
     return GameManifest(
         game_id=raw["game_id"],

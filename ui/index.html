@@ -2022,30 +2022,12 @@ const FALLBACK_MANIFEST = {
           "wired": true
         },
         {
-          "id": "lrshadows",
-          "name": "Sharper Shadows",
-          "kind": "optional",
-          "default": true,
-          "help": "Sharper sun shadows, at twice the game's resolution.",
-          "why": "The game draws its shadows into 1024 pixel maps, which look soft and blocky on a 1440p or 4K screen. This keeps the game's own shadows and gives them twice the resolution.",
-          "wired": true
-        },
-        {
-          "id": "lrao",
-          "name": "Ambient Occlusion",
-          "kind": "optional",
-          "default": true,
-          "help": "Soft contact shadows in corners, under ledges and where things meet the ground.",
-          "why": "Lightning Returns has no ambient occlusion of its own, so everything looks pasted onto the ground. This draws it in before the game's fog and glow, and keeps Lightning herself clean.",
-          "wired": true
-        },
-        {
           "id": "reshade",
           "name": "Fabula-Lous Shader",
           "kind": "optional",
-          "default": false,
-          "help": "ReShade Preset made by me! Highly recommended for sharper, more vivid visuals.",
-          "info": "Fabula-Lous Shader, a ReShade preset I made for this patcher: smoother edges, sharper detail, and a little more contrast and color. Press Home in game for ReShade's menu. To uninstall it, use Remove in Mods; unticking leaves it in.",
+          "default": true,
+          "help": "ReShade Preset made by me, plus sharper shadows and ambient occlusion! Highly recommended for sharper, more vivid visuals.",
+          "info": "Fabula-Lous Shader, a ReShade preset I made for this patcher: smoother edges, sharper detail, and a little more contrast and color. On Lightning Returns it also brings the game's own shadows at twice the resolution and ambient occlusion, and Settings can tune or turn off either. Press Home in game for ReShade's menu. To uninstall it, use Remove in Mods; unticking leaves it in.",
           "wired": true
         },
         {
@@ -2071,7 +2053,7 @@ const FALLBACK_MANIFEST = {
       ]
     }
   ],
-  "built": 1796472940
+  "built": 1796545325
 };
 let MANIFEST = FALLBACK_MANIFEST;
 const GAMES = () => MANIFEST.games;
