@@ -425,7 +425,7 @@ LR_LOOK_SETTINGS = (
         ("On", (("Enabled", "1"),)),
         ("Off", (("Enabled", "0"),)),
     ), file="lrao", ini_section="AO",
-        note="Soft shadows in corners and where things meet the ground. F10 flips it in game."),
+        note="Soft shadows in corners and where things meet the ground. Takes effect mid game."),
 )
 
 # settings that come from a mod other than NovaFix, all on LR: its look's

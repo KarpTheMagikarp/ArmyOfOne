@@ -190,13 +190,13 @@
         {
           "source": "assets/mods/lr-ao/lr_ao.asi",
           "target": "lr_ao.asi",
-          "sha256": "b92e7a1ef857df3686593860e6d8fae88accb758768fc9c41fb610e6a6366e4a"
+          "sha256": "5f755f180504eb95d661dfc47aa7266f1e7692890d4a6934576609eabbcc0c7d"
         },
         {
           "source": "assets/mods/lr-ao/lr-ao.ini",
           "target": "lr-ao.ini",
           "config": true,
-          "sha256": "712615f84eca7f7ade1481f343880787747f1105e65092d354c77dd6df67a7fb"
+          "sha256": "26384a4e68a17f45f97f98a1a8512fae48e02326ae463b85ef20cdf686930235"
         },
         {
           "source": "assets/mods/lr-ao/LICENSE-MinHook.txt",
@@ -213,7 +213,7 @@
       "part_of": "install_reshade",
       "credit": "made for this patcher, with MinHook by Tsuda Kageyu (BSD 2-Clause)",
       "player_note": "Soft contact shadows in corners, under ledges and where things meet the ground.",
-      "notes": "a NovaFix add-on (addon-src/lr-ao, tools/build_lr_ao.sh), so it goes in after NovaFix and lands in whichever add-on folder NovaFix is reading. horizon-style AO at half resolution off the game's own linear depth (12 spiral taps, each counted by how steeply it rises off the surface's tangent plane past AngleBias), a depth-aware blur both ways and a joint bilateral upsample, multiplied into the lit opaque colour right before the game's first colour resolve after the depth, so fog, glow and the ReShade grade land on top of it like on the game's own shading.\n\ntwo ways LR hands over its depth: with Savior's (plain D3D9, MSAA) the prepass resolves an MSAA R32F with StretchRect, which is caught; without it (D3D9Ex, no MSAA) the prepass draws straight into a plain R32F render target, taken the first time a frame moves RT0 off it. once the MSAA resolve has been seen, the render target path is ignored.\n\nlit surfaces are spared (a copy of the lit frame says how bright each pixel is) and the AO fades in past NearStart, which in LR's third-person camera is mostly Lightning, so her own cloth stays clean.\n\nthe shader ships as source and d3dcompiler_47 (Windows 10 and up) builds it at device creation; without it the add-on logs that and stays off. with Savior's Patch in and its AoEnable on, this stands down.\n\nlr-ao.ini is config, the player's once they change it, picked up live. F10 flips it for a before and after."
+      "notes": "a NovaFix add-on (addon-src/lr-ao, tools/build_lr_ao.sh), so it goes in after NovaFix and lands in whichever add-on folder NovaFix is reading. horizon-style AO at half resolution off the game's own linear depth (12 spiral taps, each counted by how steeply it rises off the surface's tangent plane past AngleBias), a depth-aware blur both ways and a joint bilateral upsample, multiplied into the lit opaque colour right before the game's first colour resolve after the depth, so fog, glow and the ReShade grade land on top of it like on the game's own shading.\n\ntwo ways LR hands over its depth: with Savior's (plain D3D9, MSAA) the prepass resolves an MSAA R32F with StretchRect, which is caught; without it (D3D9Ex, no MSAA) the prepass draws straight into a plain R32F render target, taken the first time a frame moves RT0 off it. once the MSAA resolve has been seen, the render target path is ignored.\n\nlit surfaces are spared (a copy of the lit frame says how bright each pixel is) and the AO fades in past NearStart, which in LR's third-person camera is mostly Lightning, so her own cloth stays clean.\n\nthe shader ships as source and d3dcompiler_47 (Windows 10 and up) builds it at device creation; without it the add-on logs that and stays off. with Savior's Patch in and its AoEnable on, this stands down.\n\nlr-ao.ini is config, the player's once they change it, picked up live. no in-game toggle key: Settings turns it off."
     },
     {
       "id": "install_reshade",
