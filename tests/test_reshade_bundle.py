@@ -534,10 +534,11 @@ def test_the_look_stays_in_bounds(game):
     elif game == "lr":
         # LR's top is stretched up only as far as each frame has room, so the
         # bright end barely comes down. Its haze is its mist, so none comes off
-        # unless someone drags the slider
+        # unless someone drags the slider, and the lit look's colour does the
+        # showing off instead of contrast
         assert 0 <= float(grade["Highlights"]) <= 0.03
         assert 0 < float(grade["Whites"]) <= 0.2 and 0 <= float(grade["Blacks"]) <= 0.05
-        assert 0 < float(grade["Vibrance"]) <= 0.2
+        assert 0 < float(grade["Vibrance"]) <= 0.3
         assert 0 <= float(grade["Haze"]) <= 0.45
     else:
         # XIII-2's veil coming off darkens the hazy places, so the bright end

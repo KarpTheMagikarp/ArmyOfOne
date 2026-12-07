@@ -56,11 +56,11 @@
 		// the lit look. The dark one's are on its own sliders further down
 		#define FABULA_CONTRAST 0.15
 		#define FABULA_HIGHLIGHTS 0.02
-		#define FABULA_VIBRANCE 0.20
+		#define FABULA_VIBRANCE 0.30
 		#define FABULA_CLARITY 0.30
-		#define FABULA_GLOW 0.35
+		#define FABULA_GLOW 0.45
 		#define FABULA_BLOOM 0.60
-		#define FABULA_WARMTH 0.03
+		#define FABULA_WARMTH 0.05
 		#define FABULA_EXPOSURE 0.5
 		#define FABULA_LIT ui_category = "Lit places";
 	#else
