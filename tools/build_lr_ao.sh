@@ -46,7 +46,7 @@ PY
   -std=c++20 -O2 -DNDEBUG -Wall -Wextra -o "$work/obj/lr_ao.o"
 # static, so there's no libstdc++ dll for the game's folder to be missing
 "$CXX" -shared -s -o "$out/lr_ao.asi" "$work"/obj/*.o \
-  -static -static-libgcc -static-libstdc++ -lkernel32 -luser32
+  -static -static-libgcc -static-libstdc++ -lkernel32
 
 # NovaFix skips anything that isn't i386, silently
 python3 - "$out/lr_ao.asi" <<'PY'

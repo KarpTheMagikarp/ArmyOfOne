@@ -190,7 +190,8 @@ cloth stays clean. It finds the depth both ways LR hands it over: an MSAA
 resolve when Savior's forces plain D3D9, or the prepass render target under
 D3D9Ex. The shader ships as source and `d3dcompiler_47` builds it at startup.
 Stands down if Savior's own AO is on. `addons\lr-ao\lr-ao.ini`, read live;
-F10 flips it, and Settings > Quality > Ambient Occlusion turns it off for good.
+Settings > Quality > Ambient Occlusion turns it off. No in-game key: a
+stray press shouldn't be able to switch half the look off mid play.
 Goes in with LR's Fabula-Lous row.
 
 ## Audio Fix (XIII-2)

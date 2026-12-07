@@ -109,7 +109,10 @@ def test_the_shipped_ini_says_what_the_addon_reads_and_matches_its_defaults():
     for key, line in defaults.items():
         assert float(shipped[key]) == float(line.split("= ")[1].rstrip("f")), key
         assert line in source, line
-    assert shipped["Enabled"] == "1" and shipped["ToggleKey"] == "121"
+    assert shipped["Enabled"] == "1"
+    # no in-game keys: a stray press shouldn't switch half the look off mid play
+    for gone in ("ToggleKey", "Debug"):
+        assert gone not in shipped and f'L"{gone}"' not in source, gone
 
 
 def test_none_of_the_tuning_tools_ship():
@@ -145,8 +148,8 @@ def test_the_addon_is_32_bit_and_brings_no_d3d9_of_its_own():
     except (OSError, subprocess.CalledProcessError):
         pytest.skip("no mingw objdump to read the import table with")
     imports = {line.split(":", 1)[1].strip().lower() for line in dump.splitlines() if "DLL Name:" in line}
-    # user32 for the F10 key; d3dcompiler is loaded by name at startup, never imported
-    assert imports <= {"kernel32.dll", "msvcrt.dll", "user32.dll"}
+    # no key reading means no user32; d3dcompiler is loaded by name at startup, never imported
+    assert imports <= {"kernel32.dll", "msvcrt.dll"}
 
 
 def test_the_shipped_addon_is_built_from_this_source():

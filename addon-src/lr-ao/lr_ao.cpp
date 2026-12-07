@@ -65,13 +65,10 @@ struct Settings {
     float fadeStart = 30.0f;
     float fadeEnd = 90.0f;
     float sky = 1500.0f;
-    bool debug = false;
-    int toggleKey = VK_F10;
 };
 
 Settings g_set;
 bool g_saviorsAo = false;
-bool g_toggledOff = false;
 FILETIME g_iniTime{};
 
 float IniFloat(const std::wstring& ini, const wchar_t* key, float fallback) {
@@ -105,8 +102,6 @@ void LoadSettings(bool force) {
     s.fadeStart = IniFloat(ini, L"FadeStart", s.fadeStart);
     s.fadeEnd = IniFloat(ini, L"FadeEnd", s.fadeEnd);
     s.sky = IniFloat(ini, L"Sky", s.sky);
-    s.debug = GetPrivateProfileIntW(L"AO", L"Debug", 0, ini.c_str()) != 0;
-    s.toggleKey = GetPrivateProfileIntW(L"AO", L"ToggleKey", VK_F10, ini.c_str());
     // the shader divides by these, so keep them out of the ditch
     if (s.radius < 0.05f) s.radius = 0.05f;
     if (s.fov < 0.05f) s.fov = 0.05f;
@@ -116,8 +111,8 @@ void LoadSettings(bool force) {
     if (s.litEnd <= s.litStart) s.litEnd = s.litStart + 0.01f;
     s.litProtect = s.litProtect < 0.0f ? 0.0f : s.litProtect > 1.0f ? 1.0f : s.litProtect;
     g_set = s;
-    Log("settings: enabled %d strength %.2f radius %.2f angle %.2f lit %.2f %.2f-%.2f near %.1f-%.1f fov %.2f fade %.0f-%.0f sky %.0f debug %d key %d",
-        s.enabled, s.strength, s.radius, s.angle, s.litProtect, s.litStart, s.litEnd, s.nearStart, s.nearEnd, s.fov, s.fadeStart, s.fadeEnd, s.sky, s.debug, s.toggleKey);
+    Log("settings: enabled %d strength %.2f radius %.2f angle %.2f lit %.2f %.2f-%.2f near %.1f-%.1f fov %.2f fade %.0f-%.0f sky %.0f",
+        s.enabled, s.strength, s.radius, s.angle, s.litProtect, s.litStart, s.litEnd, s.nearStart, s.nearEnd, s.fov, s.fadeStart, s.fadeEnd, s.sky);
 }
 
 // a dinput8.dll is only Savior's if it names its own ini: LayeredFS and ASI
@@ -382,11 +377,9 @@ void RunAo(IDirect3DDevice9* dev, IDirect3DSurface9* scene, IDirect3DTexture9* d
     Pass(dev, half[0], g_halfW, g_halfH, g_blur, down);
 
     // multiplied in, colour only: the game may be keeping something in alpha
-    if (!g_set.debug) {
-        dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
-        dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ZERO);
-        dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
-    }
+    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ZERO);
+    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
     dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0x7);
     dev->SetTexture(1, g_half[0]);
     dev->SetTexture(2, lit ? g_scene : nullptr);
@@ -450,7 +443,7 @@ HRESULT WINAPI HkStretch(IDirect3DDevice9* dev, IDirect3DSurface9* src, const RE
     bool scene = g_depthFromTarget ? s.MultiSampleType == D3DMULTISAMPLE_NONE : s.MultiSampleType != D3DMULTISAMPLE_NONE;
     if (g_pending && scene && s.Format != D3DFMT_R32F && s.Width == g_depthW && s.Height == g_depthH && !sr) {
         g_pending = false;
-        if (g_set.enabled && !g_toggledOff && !g_saviorsAo) {
+        if (g_set.enabled && !g_saviorsAo) {
             RunAo(dev, src, g_depth, s.Width, s.Height, s.Format);
             g_passes++;
             static bool said = false;
@@ -504,7 +497,6 @@ HRESULT WINAPI HkSetRt(IDirect3DDevice9* dev, DWORD index, IDirect3DSurface9* s)
 }
 
 DWORD g_lastIni = 0;
-bool g_keyDown = false;
 
 void FrameEnd() {
     g_pending = false;
@@ -524,14 +516,6 @@ void FrameEnd() {
     if (tick - g_lastIni > 1000) {
         g_lastIni = tick;
         LoadSettings(false);
-    }
-    if (g_set.toggleKey > 0 && g_set.toggleKey < 256) {
-        bool down = (GetAsyncKeyState(g_set.toggleKey) & 0x8000) != 0;
-        if (down && !g_keyDown) {
-            g_toggledOff = !g_toggledOff;
-            Log("AO %s from the toggle key", g_toggledOff ? "off" : "on");
-        }
-        g_keyDown = down;
     }
     if (g_frames == 600 && g_ran == 0 && !g_saviorsAo) Log("600 frames and no depth resolve found, AO isn't running");
 }
