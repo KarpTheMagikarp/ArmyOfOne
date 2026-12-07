@@ -62,6 +62,14 @@ jobs:
           if (Select-String -Path "build/ArmyOfOne/PKG-00.toc" -Pattern "pyi_rth_setuptools" -Quiet) {
             throw "setuptools is back in the bundle"
           }
+          # a tag cut ahead of the app.manifest bump would ship an exe whose
+          # Properties name the last release
+          $info = (Get-Item "$dir/ArmyOfOne.exe").VersionInfo
+          Write-Host "exe: $($info.ProductName) $($info.ProductVersion), $($info.LegalCopyright)"
+          if ($info.CompanyName -ne "Cody Le") { throw "exe has no version info" }
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and "v$($info.ProductVersion)" -ne $env:GITHUB_REF_NAME) {
+            throw "exe says $($info.ProductVersion) but the tag is $env:GITHUB_REF_NAME"
+          }
           $mb = [math]::Round((Get-ChildItem $dir -Recurse | Measure-Object Length -Sum).Sum / 1MB, 1)
           Write-Host "bundle size: $mb MB"
           Get-ChildItem "$dir/_internal/assets" | Sort-Object Length -Descending |

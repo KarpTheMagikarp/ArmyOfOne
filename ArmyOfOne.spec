@@ -11,7 +11,38 @@
 # assets/manifest.json is GENERATED. run tools/build_ui_manifest.py first or
 # the bundle ships whatever stale copy was lying around.
 
+import re
+
 from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.win32.versioninfo import (
+    FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo,
+    VarStruct, VSVersionInfo,
+)
+
+# app.manifest already tells Windows the version, so Properties reads the same
+# number rather than a second copy that drifts
+with open("app.manifest", encoding="utf-8") as f:
+    version = re.search(r'name="ArmyOfOne" version="([\d.]+)"', f.read()).group(1)
+release = ".".join(version.split(".")[:3])
+numbers = tuple(int(n) for n in version.split("."))
+
+version_info = VSVersionInfo(
+    ffi=FixedFileInfo(filevers=numbers, prodvers=numbers),
+    kids=[
+        StringFileInfo([StringTable("040904B0", [
+            StringStruct("CompanyName", "Cody Le"),
+            StringStruct("FileDescription", "ArmyOfOne, the FFXIII trilogy patcher"),
+            StringStruct("FileVersion", release),
+            StringStruct("InternalName", "ArmyOfOne"),
+            StringStruct("LegalCopyright", "Copyright (C) 2026 Cody Le, GPL-3.0"),
+            StringStruct("OriginalFilename", "ArmyOfOne.exe"),
+            StringStruct("ProductName", "ArmyOfOne"),
+            StringStruct("ProductVersion", release),
+        ])]),
+        # US English, Unicode: the pair Explorer looks up the strings under
+        VarFileInfo([VarStruct("Translation", [0x0409, 1200])]),
+    ],
+)
 
 # the read-only payload, mirroring what patcher/paths.py:bundled_data_root()
 # expects to find. these land in _internal/ next to the exe, which is what
@@ -94,6 +125,7 @@ exe = EXE(
     # the ANSI codepage UTF-8 on Win10 1903+, which is a second line of defence
     # behind the explicit encodings in the code.
     manifest="app.manifest",
+    version=version_info,
     icon="app.ico",
     debug=False,
     bootloader_ignore_signals=False,
