@@ -72,7 +72,9 @@ a = Analysis(
         "tkinter", "unittest", "pytest", "pydoc",
         "numpy", "PIL", "matplotlib", "scipy", "pandas",
         "flask", "jinja2", "werkzeug",
-        "PyInstaller", "setuptools", "pkg_resources", "_distutils_hack", "distutils",
+        # not distutils: PyInstaller's own hook aliases it, and an excluded name
+        # can't be aliased, which fails the whole analysis
+        "PyInstaller", "setuptools", "pkg_resources", "_distutils_hack",
     ],
     noarchive=False,
     optimize=0,
