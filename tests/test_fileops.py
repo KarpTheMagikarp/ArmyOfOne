@@ -188,3 +188,23 @@ def test_a_read_only_target_is_written_over_without_waiting(tmp_path, monkeypatc
 
     assert target.read_bytes() == b"NEW"
     assert len(tries) == 1
+
+
+def test_a_copy_nobody_hashes_is_still_the_same_bytes(tmp_path):
+    """
+    without SHA extensions the hash costs more than the copy, so the HD paths
+    that throw the digest away skip it. The copy and its checks are unchanged
+    """
+    source = tmp_path / "white_img.win32.bin"
+    source.write_bytes(bytes(range(256)) * 9000)
+    temp, digest = fileops.stage_copy(source, tmp_path / "out.bin", hashed=False)
+    assert digest == ""
+    assert temp.read_bytes() == source.read_bytes()
+
+
+def test_an_expected_digest_is_checked_even_when_hashing_was_turned_off(tmp_path):
+    source = tmp_path / "white_img.win32.bin"
+    source.write_bytes(b"not the recorded archive")
+    with pytest.raises(fileops.CopyRefused):
+        fileops.stage_copy(source, tmp_path / "out.bin", expect="0" * 64, hashed=False)
+    assert not list(tmp_path.glob("out.bin*"))

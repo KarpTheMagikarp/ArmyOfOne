@@ -593,7 +593,7 @@ def _cache_copy(source: Path, target: Path, cancel=None, on_share=None) -> None:
 
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        copy_atomic(source, target, cancel=cancel, on_share=on_share)
+        copy_atomic(source, target, cancel=cancel, on_share=on_share, hashed=False)
     except CopyCancelled as e:
         raise Cancelled(str(e)) from None
 

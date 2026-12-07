@@ -1392,6 +1392,9 @@ body.m1 #toolBar{opacity:0;visibility:hidden;pointer-events:none;
    transition before it starts: it is clipped by the panel instead, which is
    what makes the collapse and the reopen slide. */
 #term.min{height:calc(var(--term-head) + 4px)}
+/* once the slide is over the log is clipped out of sight, and a repack still
+   writes hundreds of lines a second into it. Skipped, they cost no layout */
+#term.folded #termOut{content-visibility:hidden}
 #term.min.alert header{background:rgba(150,45,45,.30)}
 #term.min.alert #termTitle{color:#ff9d9d}
 
@@ -6124,8 +6127,13 @@ const Term = (() => {
 
   function close(){ $("#term").classList.remove("on"); }
 
+  // set after the collapse has finished sliding, never during it, or the log
+  // would vanish from under the panel mid slide
+  let folding = 0;
+
   function expand(){
-    $("#term").classList.remove("min", "alert");
+    clearTimeout(folding);
+    $("#term").classList.remove("min", "alert", "folded");
     const button = $("#termMin");
     // en dash and a hollow square, the two a title bar uses. The label is on
     // aria-label and title because a glyph is not a name.
@@ -6142,6 +6150,10 @@ const Term = (() => {
 
   function minimize(){
     $("#term").classList.add("min");
+    clearTimeout(folding);
+    folding = setTimeout(() => {
+      if ($("#term").classList.contains("min")) $("#term").classList.add("folded");
+    }, 320);
     const button = $("#termMin");
     if (button){
       button.textContent = "\u25A1";

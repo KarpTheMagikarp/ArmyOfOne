@@ -217,17 +217,16 @@ def test_the_windowed_exe_never_polls_the_page_for_diagnostics(monkeypatch, caps
         started.append(target)
         return types.SimpleNamespace(start=lambda: None)
 
-    console = sys.stdout                      # capsys's, so what's printed can be read
     monkeypatch.setattr(shell.threading, "Thread", thread)
     monkeypatch.setattr(shell.time, "sleep", lambda s: None)
-    monkeypatch.setattr(shell.sys, "stdout", None)
+    monkeypatch.setattr(shell, "_has_console", False)
     shell.show_when_ready(Window())
     assert not started
     assert not [s for s in asked if "__diag" in s], asked
 
     # a console to print to gets the backlog once and the page sends the rest,
     # which is how boot timings report. Nothing polls in either case
-    monkeypatch.setattr(shell.sys, "stdout", console)
+    monkeypatch.setattr(shell, "_has_console", True)
     capsys.readouterr()
     shell.show_when_ready(Window())
     assert not started
@@ -245,8 +244,12 @@ def test_every_load_of_the_page_is_asked_for_its_diagnostics():
     """
     src = (REPO / "shell.py").read_text(encoding="utf-8")
     main = src[src.index("    api.bind(win)"):src.index("    def ready(")]
-    assert "if sys.stdout is not None:" in main
+    assert "if _has_console:" in main
     assert "loaded += lambda: report_diag(win)" in main
+    # the console is judged before pywebview loads, since frozen it swaps a
+    # missing stdout for devnull and the windowed exe would always look like it had one
+    head = src[src.index("def main() -> None:"):]
+    assert head.index("_has_console = sys.stdout is not None") < head.index("    import webview\n")
 
 
 def test_the_shell_prints_what_the_page_sends(monkeypatch, capsys):

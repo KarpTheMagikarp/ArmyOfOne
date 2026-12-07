@@ -167,17 +167,20 @@ def _replace(source: Path, target: Path) -> None:
 
 
 def stage_copy(source: Path, target: Path, *, expect: str | None = None,
-               durable: bool = True, cancel=None, on_share=None) -> tuple[Path, str]:
+               durable: bool = True, cancel=None, on_share=None,
+               hashed: bool = True) -> tuple[Path, str]:
     """
     source copied into a temp sibling of target, ready to swap in. Returns
     (temp, sha256); target isn't touched. Hashed on the way through so a
     multi-GB file isn't read twice, and `expect` refuses a mismatch before it
     gets near the real name. durable=False skips the fsync, only safe for a
-    copy nobody will trust by name.
+    copy nobody will trust by name. hashed=False is for callers that throw
+    the digest away: without SHA extensions in the CPU, hashing costs more
+    than the copy, and the digest comes back empty
     """
     source, target = Path(source), Path(target)
     temp = temp_sibling(target, "part")
-    digest = hashlib.sha256()
+    digest = hashlib.sha256() if hashed or expect is not None else None
     total = source.stat().st_size
     done = shown = 0
     try:
@@ -186,7 +189,8 @@ def stage_copy(source: Path, target: Path, *, expect: str | None = None,
                 if cancel is not None and cancel.is_set():
                     raise CopyCancelled(f"stopped while copying {source.name}")
                 dst.write(block)
-                digest.update(block)
+                if digest is not None:
+                    digest.update(block)
                 done += len(block)
                 # whole percents only, a 4GB archive is a thousand chunks
                 if on_share and total and done * 100 // total > shown:
@@ -197,7 +201,7 @@ def stage_copy(source: Path, target: Path, *, expect: str | None = None,
                 os.fsync(dst.fileno())
         if done != total:
             raise OSError(f"{source.name} changed size while it was being copied")
-        got = digest.hexdigest()
+        got = digest.hexdigest() if digest is not None else ""
         if expect is not None and got != expect:
             raise CopyRefused(f"{source.name} is not the file that was recorded "
                               f"(sha256 {got[:12]}, expected {expect[:12]})")

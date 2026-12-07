@@ -42,7 +42,11 @@ hiddenimports = [
 # wholesale rather than traced.
 for package in ("webview", "clr_loader", "pythonnet"):
     try:
-        pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
+        # pywebview ships its own PyInstaller hook as a submodule, and collecting
+        # it drags PyInstaller and setuptools into the bundle, after which a
+        # runtime hook imports setuptools on every launch
+        pkg_datas, pkg_binaries, pkg_hidden = collect_all(
+            package, filter_submodules=lambda name: "__pyinstaller" not in name)
     except Exception:
         # pythonnet is windows-only and clr_loader moves around between
         # releases. a missing one here is not fatal, a missing one at runtime
@@ -68,6 +72,7 @@ a = Analysis(
         "tkinter", "unittest", "pytest", "pydoc",
         "numpy", "PIL", "matplotlib", "scipy", "pandas",
         "flask", "jinja2", "werkzeug",
+        "PyInstaller", "setuptools", "pkg_resources", "_distutils_hack", "distutils",
     ],
     noarchive=False,
     optimize=0,

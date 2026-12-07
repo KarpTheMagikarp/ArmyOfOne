@@ -1696,7 +1696,7 @@ def _copy_back(prep: Prep, mod_root: Path, result: Result, on_line=None,
             else:
                 if on_line:
                     on_line(f"[copy] {target.name} back into the game")
-                temp, _ = stage_copy(source, target, cancel=cancel, on_share=on_share)
+                temp, _ = stage_copy(source, target, cancel=cancel, on_share=on_share, hashed=False)
             staged.append((temp, target))
         # after the staging, which Stop and a full disk can still end with the
         # game untouched, and before the first byte of it moves

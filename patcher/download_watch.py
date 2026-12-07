@@ -262,15 +262,17 @@ class DownloadWatcher:
             entries = list(self.folder.iterdir())
         except OSError:
             return []
+        # names first: this runs every 0.75s over a whole Downloads folder, and
+        # on Windows every is_file is a stat the virus scanner gets to look at
         for entry in entries:
-            if not entry.is_file():
-                continue
             lowered = entry.name.lower()
             if any(lowered.endswith(s) for s in PARTIAL_SUFFIXES):
                 continue
             if not any(lowered.endswith(s) for s in self.patterns):
                 continue
             if original(entry.name) in self._taken or not self.wanted(entry.name):
+                continue
+            if not entry.is_file():
                 continue
             out.append(entry)
         return out

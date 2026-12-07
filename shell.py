@@ -17,7 +17,6 @@ import re
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import weakref
@@ -231,8 +230,11 @@ def serve(directory: Path) -> int:
 def cache_dir() -> str:
     # pywebview defaults to private_mode=True, which hands WebView2 a throwaway
     # profile. that means no persistent http cache, so every launch redownloads
-    # and re-demuxes every clip from scratch. a real folder fixes that.
-    d = Path(tempfile.gettempdir()) / "ffxiii-patcher-webview"
+    # and re-demuxes every clip from scratch. a real folder fixes that, and it
+    # sits with the rest of our data rather than in %TEMP%, where Disk Cleanup
+    # would quietly hand the next launch a cold profile again
+    from patcher.paths import persistent_data_root
+    d = persistent_data_root() / "WebView2"
     d.mkdir(parents=True, exist_ok=True)
     return str(d)
 
@@ -2764,6 +2766,9 @@ class Api:
         run(f"window.__patch && window.__patch.receive({payload})")
 
 
+_has_console = True
+
+
 def show_when_ready(win, extra_delay: float = 0.0, before=None) -> None:
     """the window is created hidden and shown once the page has painted, since
     WebView2 flashes a box in the corner before layout and no CSS fixes it.
@@ -2790,7 +2795,7 @@ def show_when_ready(win, extra_delay: float = 0.0, before=None) -> None:
         time.sleep(extra_delay)
     # the windowed exe has no stdout, so print() goes nowhere, and every poll
     # was a round trip to the UI thread plus a callback pywebview never frees
-    if sys.stdout is not None:
+    if _has_console:
         report_diag(win)
     if before is not None:
         before()
@@ -2902,6 +2907,10 @@ def main() -> None:
     # has to be set first, and more importantly the nxm:// path returns before
     # this line: handling a download link should not need pywebview, pythonnet
     # or a working WebView2 install, and at module scope it did.
+    # asked before the import: frozen, pywebview points a missing stdout at
+    # devnull, so afterwards the windowed exe looks like it has a console
+    global _has_console
+    _has_console = sys.stdout is not None
     import webview
 
     # deliberately NOT a hard gate, see webview2_missing()'s docstring. if the
@@ -2911,7 +2920,10 @@ def main() -> None:
               "trying anyway.")
 
     base = root()
-    check_assets(base)
+    # it only prints, and opening every clip's header can have the virus
+    # scanner go through clips this session never plays
+    if _has_console:
+        check_assets(base)
     port = serve(base)
     from patcher import display
     screen = screen_size()
@@ -2963,7 +2975,7 @@ def main() -> None:
     api.bind(win)
     # with a console, every page load (reloads under --debug too) prints what
     # it logged before the bridge was up and has it send the rest
-    if sys.stdout is not None:
+    if _has_console:
         loaded = getattr(getattr(win, "events", None), "loaded", None)
         if loaded is not None:
             loaded += lambda: report_diag(win)
