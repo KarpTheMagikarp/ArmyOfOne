@@ -533,12 +533,12 @@ def test_the_look_stays_in_bounds(game):
         assert "Haze" not in grade
     elif game == "lr":
         # LR's top is stretched up only as far as each frame has room, so the
-        # bright end barely comes down, and its haze off a lit frame is gentler
-        # than XIII-2's, since LR went for a more natural light
+        # bright end barely comes down. Its haze is its mist, so none comes off
+        # unless someone drags the slider
         assert 0 <= float(grade["Highlights"]) <= 0.03
         assert 0 < float(grade["Whites"]) <= 0.2 and 0 <= float(grade["Blacks"]) <= 0.05
         assert 0 < float(grade["Vibrance"]) <= 0.2
-        assert 0 < float(grade["Haze"]) <= 0.45
+        assert 0 <= float(grade["Haze"]) <= 0.45
     else:
         # XIII-2's veil coming off darkens the hazy places, so the bright end
         # only comes down enough that the S-curve doesn't clip more of it than

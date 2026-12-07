@@ -57,7 +57,7 @@
 		#define FABULA_CONTRAST 0.15
 		#define FABULA_HIGHLIGHTS 0.02
 		#define FABULA_VIBRANCE 0.20
-		#define FABULA_CLARITY 0.50
+		#define FABULA_CLARITY 0.30
 		#define FABULA_GLOW 0.35
 		#define FABULA_BLOOM 0.60
 		#define FABULA_WARMTH 0.03
@@ -180,7 +180,7 @@ sampler FabulaAgx { Texture = FabulaAgxTex; AddressU = CLAMP; };
 uniform float Punch < __UNIFORM_SLIDER_FLOAT1 FABULA_LIT
 	ui_min = 0.0; ui_max = 1.0;
 	ui_tooltip = "With Filmic on: AgX's Punchy look, denser mids for the depth a modern renderer gives a frame. Exposure keeps that from reading as a darker frame.";
-> = 0.7;
+> = 0.45;
 
 uniform float PunchColour < __UNIFORM_SLIDER_FLOAT1 FABULA_LIT
 	ui_min = 0.0; ui_max = 1.0;
@@ -204,7 +204,7 @@ uniform float DarkClarity < __UNIFORM_SLIDER_FLOAT1
 	ui_category = "Dark places"; ui_label = "Clarity";
 	ui_min = 0.0; ui_max = 1.0;
 	ui_tooltip = "Clarity in a dark place.";
-> = 0.40;
+> = 0.30;
 
 uniform float DarkGlow < __UNIFORM_SLIDER_FLOAT1
 	ui_category = "Dark places"; ui_label = "Glow";
@@ -246,7 +246,9 @@ uniform float DarkVignette < __UNIFORM_SLIDER_FLOAT1
 #if FABULA_HAZE
 	#define FABULA_HAZE_AMOUNT 0.45
 #else
-	#define FABULA_HAZE_AMOUNT 0.15
+	// LR's veil is its mist, and taking it off by day crushed Luxerion's shade and
+	// pulled its far streets forward, so the slider's there but starts at nothing
+	#define FABULA_HAZE_AMOUNT 0.0
 #endif
 
 #if FABULA_HAZE || FABULA_LIFT
@@ -889,7 +891,7 @@ float3 FabulaShowPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 technique FabulaLous < ui_label = "Fabula-Lous XIII-2"; ui_tooltip = "The preset's grade for XIII-2: the veil off hazy places, contrast, vibrance, local contrast, a soft glow, warm light, AgX."; >
 #else
 	#if FABULA_LIFT
-technique FabulaLous < ui_label = "Fabula-Lous LR"; ui_tooltip = "The preset's grade for Lightning Returns, read off each frame: the top stretched as far as it has room, a lit frame's haze off, contrast, vibrance, local contrast, a glow at night, AgX with its Punchy look, and a gentler look in dark places than lit ones."; >
+technique FabulaLous < ui_label = "Fabula-Lous LR"; ui_tooltip = "The preset's grade for Lightning Returns, read off each frame: the top stretched as far as it has room, contrast, vibrance, local contrast, a glow at night, AgX with its Punchy look, and a gentler look in dark places than lit ones."; >
 	#else
 technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grade: contrast, a calmer bright end, vibrance, local contrast, a soft glow, warm light, AgX."; >
 	#endif

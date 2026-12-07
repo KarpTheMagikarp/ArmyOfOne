@@ -153,12 +153,13 @@ After SMAA (High: 16 edge steps, 8 diagonal) and LumaSharpen.
 - **LR** (`FABULA_LIFT`). LR has a day/night clock, so it reads a quarter-size
   frame every frame (brightest cell, mean, veil) on the same 32x18 grid,
   settled over time. The top is stretched only by the room under white, up to
-  0.05, with a tanh shoulder from 0.85. Haze 0.15, Blacks 0, Contrast 0.15,
-  Highlights 0.02, Bloom width 0.6, Filmic on with AgX's Punchy look (Punch for
+  0.05, with a tanh shoulder from 0.85. Haze 0, since LR's veil is its mist
+  and taking it off crushed Luxerion's shade (the slider still works).
+  Blacks 0, Contrast 0.15, Highlights 0.02, Bloom width 0.6, Filmic on with AgX's Punchy look (Punch for
   denser mids, Punch colour for how much colour comes with it). Two looks,
   blended by the settled mean between 0.14 and 0.3: lit places get Vibrance
-  0.20, Clarity 0.50, Glow 0.35, Warmth 0.03, Exposure 0.5, Punch 0.7, Punch
-  colour 0.4, Vignette 0.3; dark places Vibrance 0.12, Clarity 0.40, Glow 0.25,
+  0.20, Clarity 0.30, Glow 0.35, Warmth 0.03, Exposure 0.5, Punch 0.45, Punch
+  colour 0.4, Vignette 0.3; dark places Vibrance 0.12, Clarity 0.30, Glow 0.25,
   Warmth 0, Exposure 0.2, Punch 0.3, Punch colour 0.3, Vignette 0.15. Glow is
   a night thing either way. Exposure and glow fade out over what the game drew
   near white, so a skylight keeps its gradient. Sky-lit white surfaces keep the
