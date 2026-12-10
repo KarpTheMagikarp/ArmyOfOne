@@ -7997,6 +7997,10 @@ const More = (() => {
     const parts = [];
     if (ev.error){
       parts.push(`<div class="head bad">Something went wrong partway through.</div><div>${esc(ev.error)}</div>`);
+    } else if (ev.unsure){
+      // all of ours came off, it just wouldn't guess at a folder it isn't sure is the game's
+      parts.push(`<div class="head">Took off everything ArmyOfOne installed.</div>`,
+                 `<div>${esc(ev.unsure)}</div>`);
     } else if (!ev.swept){
       const why = (ev.failed || []).map(f => `${esc(f.label)}: ${esc(f.detail)}`).join("<br>");
       parts.push(`<div class="head bad">Some of it couldn't come off.</div>`,

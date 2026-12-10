@@ -2161,7 +2161,7 @@ class Api:
                     self._log.warning("back to vanilla: couldn't move %s", why)
             self._emit({
                 "type": "vanilla", "stage": "done", "gameId": ui_game_id, "ok": done.ok,
-                "swept": done.swept,
+                "swept": done.swept, "unsure": done.unsure,
                 "failed": [{"label": r.label, "detail": r.detail} for r in done.reverted if not r.ok],
                 "tookOff": len(done.took_off),
                 "moved": done.moved, "stuck": done.stuck,

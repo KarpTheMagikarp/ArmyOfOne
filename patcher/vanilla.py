@@ -33,10 +33,18 @@ SHIPPED = {
 MODDY = {".dll", ".asi", ".ini", ".log", ".txt", ".cfg", ".json", ".toml", ".yml", ".yaml",
          ".md", ".dmp", ".fx", ".fxh", ".backup", ".bak", ".old", ".off", ".prev"}
 PICTURES = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".jxr"}
+# each game's data folder, which a folder really holding the game has
+DATA = {"ffxiii": "white_data", "ffxiii2": "alba_data", "ffxiii3": "weiss_data"}
 # the folders mods are known to use beside an exe: NovaFix's add-on folders,
 # ReShade's, the ASI loaders' and NovaFix's crash dumps
 MOD_DIRS = {"addons", "extra", "extras", "mods", "dll", "reshade", "reshade-shaders",
-            "novafixcrashdumps", "scripts", "plugins", "screenshots"}
+            "novafixcrashdumps", "scripts", "plugins"}
+# the folders our add-ons and ReShade go in, which Revert empties and leaves
+OURS_LEFT = {"addons", "reshade"}
+# and in a game's top folder, only files that load or set up a mod, since
+# whatever else is there could just as well be the player's own
+TOP_FILES = {".dll", ".asi", ".ini", ".log", ".cfg", ".dmp", ".backup", ".bak", ".old", ".off",
+             ".prev"}
 
 README = """These were in your game folder when you hit Back to vanilla in ArmyOfOne.
 They don't do anything sitting in here, since the game only loads mods from
@@ -56,6 +64,8 @@ class Vanilla:
     vault: Path | None = None
     album: Path | None = None
     swept: bool = False
+    # why the sweep was held back on a folder that doesn't look like the game's own
+    unsure: str = ""
 
     @property
     def ok(self) -> bool:
@@ -93,7 +103,7 @@ def _stays(entry: Path, game_id: str, top: bool) -> bool:
         return True
     # the exe and any copy of it, untouched.exe or a .Backup an old tool left:
     # inert, and the only clean copy if something ever goes wrong with the real one
-    if name.endswith(".exe") or ".exe." in name:
+    if name.endswith(".exe") or ".exe." in name or name == "desktop.ini":
         return True
     if entry.is_dir():
         # Lightning's exe is in the game's top folder, where Steam can put
@@ -101,7 +111,7 @@ def _stays(entry: Path, game_id: str, top: bool) -> bool:
         # mods are known to use moves from there. XIII's and XIII-2's bin
         # ships no folders, so any folder in it is a mod's
         return top and name not in MOD_DIRS
-    return entry.suffix.lower() not in MODDY | PICTURES
+    return entry.suffix.lower() not in (TOP_FILES if top else MODDY | PICTURES)
 
 
 def leftovers(install_dir: Path, manifest) -> list:
@@ -114,6 +124,28 @@ def leftovers(install_dir: Path, manifest) -> list:
         return []
 
 
+def _linked(path) -> bool:
+    """
+    a symlink or a Windows junction. Either points somewhere outside the game
+    folder, so it's never walked into or emptied, only moved as the link it is
+    """
+    isjunction = getattr(os.path, "isjunction", None)
+    return os.path.islink(path) or bool(isjunction and isjunction(path))
+
+
+def _walk(folder: Path):
+    """everything under folder, without going through a link"""
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        return
+    for entry in entries:
+        path = Path(entry.path)
+        yield path
+        if not _linked(path) and entry.is_dir(follow_symlinks=False):
+            yield from _walk(path)
+
+
 def screenshots(install_dir: Path, manifest) -> list:
     """
     the pictures someone took, out of what the sweep would move: beside the
@@ -124,14 +156,16 @@ def screenshots(install_dir: Path, manifest) -> list:
     home = exe_dir(install_dir, manifest)
     found = []
     for entry in leftovers(install_dir, manifest):
+        if _linked(entry):
+            continue
         if entry.is_file():
             if entry.suffix.lower() in PICTURES:
                 found.append(entry)
             continue
-        for p in entry.rglob("*"):
+        for p in _walk(entry):
             parts = {part.lower() for part in p.relative_to(home).parts[:-1]}
             if p.suffix.lower() in PICTURES and "screenshots" in parts and "textures" not in parts \
-                    and p.is_file():
+                    and not _linked(p) and p.is_file():
                 found.append(p)
     return sorted(found)
 
@@ -169,23 +203,38 @@ def _loaders_off(install_dir: Path, manifest) -> list:
 
 def _drop_if_empty(folder: Path) -> None:
     """
-    a folder with no files anywhere under it, gone. Revert takes our add-ons'
-    files and leaves their folders, and moved as they are they'd read as
-    somebody's mod in the backup when there's nothing in them to keep
+    our add-on or ReShade folder with nothing at all under it, gone. Revert takes
+    our add-ons' files and leaves their folders, and moved as they are they'd
+    read as somebody's mod in the backup. Only when the whole tree is empty
+    folders: one with a file or a link anywhere in it moves untouched, empty
+    subfolders and all, since a mod can need those to exist
     """
-    if not folder.is_dir() or folder.is_symlink():
+    if folder.name.lower() not in OURS_LEFT or _linked(folder) or not folder.is_dir():
         return
-    for inner in sorted((p for p in folder.rglob("*") if p.is_dir() and not p.is_symlink()),
-                        key=lambda p: len(p.parts), reverse=True):
+    inside = list(_walk(folder))
+    if any(_linked(p) or not p.is_dir() for p in inside):
+        return
+    for inner in sorted(inside, key=lambda p: len(p.parts), reverse=True) + [folder]:
         try:
+            # rmdir only ever takes an empty folder, so a file that turned up
+            # since the look above stops it rather than going with it
             inner.rmdir()
         except OSError:
-            pass
-    try:
-        folder.rmdir()
-    except OSError:
-        # something's in it, so it moves with everything else
-        pass
+            return
+
+
+def _not_the_games_folder(install_dir: Path, manifest) -> str:
+    """
+    a reason not to sweep, when the exe's folder might be holding more than the
+    game. Lightning's exe sits in its top folder, so one installed straight into
+    a drive or a shared folder would have unrelated files beside it
+    """
+    home = exe_dir(install_dir, manifest)
+    data = DATA.get(manifest.game_id)
+    if home.parent == home or (data and not (Path(install_dir) / data).is_dir()):
+        return ("The game isn't in a folder of its own, so nothing else beside it was moved. "
+                "Anything left over there is yours to sort out by hand.")
+    return ""
 
 
 def _fresh(parent: Path, stem: str) -> Path:
@@ -229,6 +278,9 @@ def back_to_vanilla(install_dir: Path, manifest, state_path: Path, album: Path |
     if not all(r.ok for r in done.reverted):
         return done
 
+    done.unsure = _not_the_games_folder(install_dir, manifest)
+    if done.unsure:
+        return done
     for entry in leftovers(install_dir, manifest):
         _drop_if_empty(entry)
     going = leftovers(install_dir, manifest)
@@ -254,10 +306,15 @@ def back_to_vanilla(install_dir: Path, manifest, state_path: Path, album: Path |
     stamp = (today or date.today()).isoformat()
     vault = _fresh(install_dir / VAULT, stamp)
     for entry in going:
-        if not entry.exists():
+        if not os.path.lexists(entry):
             continue
         relative = entry.relative_to(install_dir)
         target = vault / relative
+        # the backup is a fresh folder, so this never happens, but a move is
+        # never allowed to land on top of anything if it somehow does
+        if os.path.lexists(target):
+            done.stuck.append(f"{entry.name}: there's already something with that name in the backup")
+            continue
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             # same folder tree, same drive, so this is a rename and never a copy
@@ -272,7 +329,10 @@ def back_to_vanilla(install_dir: Path, manifest, state_path: Path, album: Path |
         done.vault = vault
         listed = "\n".join(f"  {name}" for name in done.moved)
         try:
-            (vault / "README.txt").write_text(README.format(listed=listed), encoding="utf-8")
+            # its own name, and "x" so it can only ever make a new file: a mod's
+            # README.txt from beside Lightning's exe can be in here already
+            with open(_free_name(vault, "ArmyOfOne README.txt"), "x", encoding="utf-8") as note:
+                note.write(README.format(listed=listed))
         except OSError:
             pass
     return done

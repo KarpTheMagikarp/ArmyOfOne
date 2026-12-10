@@ -4,10 +4,15 @@ else beside the exe moves into the dated backup folder, and nothing is ever
 deleted or taken from the game itself.
 """
 
+import shutil
 import struct
+import subprocess
+import sys
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from patcher import vanilla
 from patcher.engine import run_patches
@@ -93,7 +98,7 @@ def test_ours_comes_off_and_everything_else_moves_untouched(tmp_path):
     assert (home / "ffxiii2img.exe").read_bytes() == fake_pe()
     assert (home / "ffxiii2img.exe.Backup").is_file()
     assert (home / "notes.unknown").is_file()
-    readme = (vault / "README.txt").read_text(encoding="utf-8")
+    readme = (vault / "ArmyOfOne README.txt").read_text(encoding="utf-8")
     assert "winmm.dll" in readme and "move it back" in readme
 
 
@@ -362,3 +367,129 @@ def test_the_real_lr_folder_keeps_steams_own_folders(tmp_path):
     assert (root / "weiss_data" / "sys" / "white_imga.win32.bin").read_bytes() == b"the game"
     assert not (root / "d3d9.dll").exists() and not (root / "addons").exists()
     assert sorted(done.moved) == ["NovaFixCrashDumps"]
+
+
+def test_a_mods_own_readme_survives_the_backups_note(tmp_path):
+    # Lightning's exe is in its top folder, so a mod's README.txt beside it
+    # lands at the backup's top level, where the note goes
+    m, root, home = game(tmp_path, "ffxiii3")
+    (root / "README.txt").write_bytes(b"the mod's notes")
+    (root / "d3d9.dll").write_bytes(b"a hand installed mod")
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert done.ok and "README.txt" not in done.moved
+    # docs aren't moved from a top folder at all, and the note has its own name
+    assert (root / "README.txt").read_bytes() == b"the mod's notes"
+    assert (done.vault / "ArmyOfOne README.txt").is_file()
+
+
+def test_the_note_never_writes_over_a_file_already_in_the_backup(tmp_path):
+    m, root, home = game(tmp_path)
+    (home / "ArmyOfOne README.txt").write_bytes(b"theirs, somehow")
+    (home / "d3d9.dll").write_bytes(b"mod")
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert (done.vault / home.relative_to(root) / "ArmyOfOne README.txt").read_bytes() == \
+        b"theirs, somehow"
+    assert (done.vault / "ArmyOfOne README.txt").read_text(encoding="utf-8").startswith("These")
+
+
+def test_a_linked_folder_moves_as_the_link_and_whats_behind_it_is_never_touched(tmp_path):
+    m, root, home = game(tmp_path)
+    elsewhere = tmp_path / "D" / "AllMyScreenshots"
+    (elsewhere / "Witcher3").mkdir(parents=True)
+    (elsewhere / "Witcher3" / "w3.png").write_bytes(b"w3")
+    (elsewhere / "empty album").mkdir()
+    (home / "ReShade").mkdir()
+    (home / "ReShade" / "Screenshots").symlink_to(elsewhere, target_is_directory=True)
+
+    assert vanilla.screenshots(root, m) == []
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", album=tmp_path / "Pictures",
+                                   today=DAY)
+
+    assert done.ok and done.pictures == []
+    assert (elsewhere / "Witcher3" / "w3.png").read_bytes() == b"w3"
+    assert (elsewhere / "empty album").is_dir()
+    moved = done.vault / home.relative_to(root) / "ReShade" / "Screenshots"
+    assert moved.is_symlink()
+
+
+def test_a_junction_counts_as_a_link_too(tmp_path, monkeypatch):
+    # Windows' junctions aren't symlinks to Python, os.path.isjunction tells them
+    m, root, home = game(tmp_path)
+    shared = home / "reshade-shaders"
+    (shared / "Cache").mkdir(parents=True)
+    real = vanilla.os.path.isjunction if hasattr(vanilla.os.path, "isjunction") else None
+    monkeypatch.setattr(vanilla.os.path, "isjunction",
+                        lambda p: Path(p) == shared or bool(real and real(p)), raising=False)
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    # moved whole as what it is, its empty Cache never cleared through it
+    assert done.moved == [str(shared.relative_to(root))]
+    assert (done.vault / shared.relative_to(root) / "Cache").is_dir()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions are Windows'")
+def test_a_real_junction_is_moved_and_never_walked(tmp_path):
+    m, root, home = game(tmp_path)
+    outside = tmp_path / "Shared"
+    (outside / "Screenshots").mkdir(parents=True)
+    (outside / "Screenshots" / "other game.png").write_bytes(b"not ours")
+    (outside / "Empty").mkdir()
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(home / "reshade-shaders"), str(outside)],
+                   check=True, capture_output=True)
+
+    assert vanilla.screenshots(root, m) == []
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", album=tmp_path / "Pictures",
+                                   today=DAY)
+
+    assert done.ok and done.pictures == []
+    assert (outside / "Screenshots" / "other game.png").read_bytes() == b"not ours"
+    assert (outside / "Empty").is_dir()
+
+
+def test_a_game_without_its_data_folder_beside_it_isnt_swept(tmp_path):
+    # LR's files copied into a shared folder or a drive by hand: no weiss_data
+    # means it isn't the game's own folder, so Revert runs and nothing moves
+    m, root, home = game(tmp_path, "ffxiii3")
+    shutil.rmtree(root / "weiss_data")
+    (root / "d3d9.dll").write_bytes(b"maybe a mod, maybe not")
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert not done.swept and done.unsure and done.moved == []
+    assert (root / "d3d9.dll").is_file()
+
+
+def test_lrs_top_folder_only_gives_up_files_that_load_or_set_up_a_mod(tmp_path):
+    m, root, home = game(tmp_path, "ffxiii3")
+    for name in ("taxes 2025.txt", "wallpaper.jpg", "notes.md", "desktop.ini"):
+        (root / name).write_bytes(b"the player's")
+    (root / "Screenshots").mkdir()
+    (root / "dxgi.dll").write_bytes(b"a mod")
+    (root / "dxgi.ini").write_bytes(b"its settings")
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert sorted(done.moved) == ["dxgi.dll", "dxgi.ini"]
+    for name in ("taxes 2025.txt", "wallpaper.jpg", "notes.md", "desktop.ini", "Screenshots"):
+        assert (root / name).exists(), name
+
+
+def test_a_mods_empty_subfolders_go_with_it(tmp_path):
+    m, root, home = game(tmp_path)
+    (home / "SpecialK" / "Profiles" / "FFXIII-2").mkdir(parents=True)
+    (home / "SpecialK" / "Logs").mkdir()
+    (home / "SpecialK" / "SpecialK.ini").write_bytes(b"settings")
+    (home / "addons" / "empty").mkdir(parents=True)
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    kept = done.vault / home.relative_to(root) / "SpecialK"
+    assert (kept / "Profiles" / "FFXIII-2").is_dir() and (kept / "Logs").is_dir()
+    # our emptied add-ons folder is the one thing cleared rather than moved
+    assert not (home / "addons").exists()
+    assert not (done.vault / home.relative_to(root) / "addons").exists()
