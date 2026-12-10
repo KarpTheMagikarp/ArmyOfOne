@@ -2182,6 +2182,7 @@ class Api:
             manifest = self._patcher().manifest_for(ui_game_id)
             if manifest is None or not resolved.get("found") or not resolved.get("path"):
                 self._emit({"type": "vanilla", "stage": "done", "gameId": ui_game_id, "ok": False,
+                            "untouched": True,
                             "error": resolved.get("error") or "couldn't find the game"})
                 return
             album = album_for(manifest) if keep_pictures else None

@@ -65,9 +65,10 @@ take a look when I can:
 
 It helps a ton if you tell me what you clicked right before it broke too. And
 if you just want everything undone, open **More** and hit **Back to vanilla**.
-It takes off everything ArmyOfOne installed and moves any other mods you had
-into an `ArmyOfOne backup` folder in your game folder, so nothing gets lost and
-you can move one back whenever. The old `ArmyOfOne.exe ffxiii --revert` still
+It takes off everything ArmyOfOne installed and moves any other mods sitting
+next to the game's exe into an `ArmyOfOne backup` folder in your game folder, so
+nothing gets lost and you can move one back whenever. Mods packed into the
+game's files by hand stay put, Verify in Steam undoes those. The old `ArmyOfOne.exe ffxiii --revert` still
 works too, it just leaves your other mods where they are.
 
 ## Under the hood

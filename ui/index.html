@@ -388,7 +388,7 @@ body.m2 #m1list::before{opacity:0;transition:opacity calc(.2s * var(--pace)) eas
 #hintText.enter{opacity:0;transform:translateX(26px)}
 /* a drawer covers the bar's right end, so a long line stops at the drawer's
    edge on an ellipsis rather than running on under it: the drawers' own width */
-#app:has(#nv.on, #md.on) #hintText{padding-right:calc(min(400px,84%) + 10px)}
+#app:has(#nv.on, #md.on, #mo.on) #hintText{padding-right:calc(min(400px,84%) + 10px)}
 .rule-help{flex:none;height:1px;background:linear-gradient(to right,rgba(30,40,50,.55),rgba(30,40,50,.26) 72%,rgba(30,40,50,.04))}
 
 #stage{flex:1;min-height:0;position:relative;overflow:hidden;--lit-w:46%}
@@ -1052,7 +1052,7 @@ body.m1 #toolBar{opacity:0;visibility:hidden;pointer-events:none;
    right edge as a dark band from the first scan on */
 #nv.on{transform:none;visibility:visible;transition:transform .26s cubic-bezier(.15,.95,.25,1)}
 #nv header{padding:18px 20px 10px;border-bottom:1px solid rgba(255,255,255,.12)}
-/* the tab pair, shared by both drawers. baseline aligned rather than centred,
+/* the tab row, shared by every drawer. baseline aligned rather than centred,
    so the smaller one sits under the same line as the one you are on instead of
    floating in the middle of it */
 .dtabs{display:flex;align-items:baseline;gap:7px}
@@ -1526,13 +1526,13 @@ body.m1 #toolBar{opacity:0;visibility:hidden;pointer-events:none;
 @supports (text-box: trim-both cap alphabetic){
   .row .label,#go .lbl,#launch .lbl,#btnAbout .lbl,#btnCredits .lbl,
   .opt .label > span:not(.box),.tool-tab > span,.stat .txt,#switcher .now,
-  #nv label > span:first-child,#nv .sel .face > span,#nvNote,#mdNote,
+  #nv label > span:first-child,#nv .sel .face > span,#nvNote,#mdNote,#moNote,
   #mdExtras .opt-row .t,#mdExtras .opt-row .flag,#mdExtras .opt-row .size,
   #mdExtras .mod .count,#termTitle,#termStep,#termPct,#ask .msg{
     text-box:trim-both cap alphabetic;padding-block:calc((1lh - 1cap) / 2)}
   .opt .label{padding-block:0}
   /* buttons sized by their padding, the same give-back on top of it */
-  #nv footer button,#md footer button,#mdZone .pick,#ask button{
+  #nv footer button,#md footer button,#mo footer button,#mdZone .pick,#ask button{
     text-box:trim-both cap alphabetic;padding-block:calc(7px + (1lh - 1cap) / 2)}
   #mdExtras .mod button,#mdList .mod button,#term header #termStop{
     text-box:trim-both cap alphabetic;padding-block:calc(5px + (1lh - 1cap) / 2)}
@@ -2250,6 +2250,8 @@ const Grid = (() => {
      scope: b => b.parentElement, text: "#mdNote", icon: "#mdDisc", dot: "#mdMore"},
     {box: "#nv footer > button", face: "border", h: "pad", self: true,
      scope: b => b.parentElement, text: "#nvNote"},
+    {box: "#mo footer > button", face: "border", h: "pad", self: true,
+     scope: b => b.parentElement, text: "#moNote"},
     {box: "#ask button", face: "border", h: "pad", self: true,
      scope: b => b.parentElement, text: ".msg"},
     {box: "#termStop", face: "border", h: "pad", self: true,
@@ -3968,8 +3970,8 @@ function drawerOpen(){
    doesn't also run back() and drop you on the start screen. */
 const DRAWERS = [["#nv", "#nvTab"], ["#md", "#mdTab"], ["#mo", "#moTab"]];
 
-/* Pressing the other tab is a switch, not a request for a second window. Both
-   panels are position:absolute right:0, so opening one without closing the
+/* Pressing the other tab is a switch, not a request for a second window. The
+   panels are all position:absolute right:0, so opening one without closing the
    other stacked them: Mods rendered over Settings with both still carrying
    .on, and it took two more presses to untangle. */
 function closeOtherDrawers(keepSel){
@@ -5405,7 +5407,7 @@ function toolBar(){
    drawer you're in and crosses to the other. The slash is the footer's Q / E
    switcher, so it already reads as "these are the choices, this one's lit".
    A tab with nothing behind it (Mods before the proxy's in) is dropped along
-   with the slash, leaving a plain heading. Mods then Settings, in the corner
+   with the slash, leaving a plain heading. Mods, Settings, More, in the corner
    bar's order, each staying put whichever drawer's open. */
 const DRAWER_TABS = [["md", "Mods"], ["nv", "Settings"], ["mo", "More"]];
 
@@ -7846,7 +7848,7 @@ const More = (() => {
         <div class="grp">This game</div>
         <div class="act">
           <div class="n"><b>Back to vanilla</b>
-            <span>Puts the game back to how Steam installed it. Any other mods you had get moved to a backup folder instead of deleted, so you can grab them back later.</span></div>
+            <span>Takes off everything ArmyOfOne put in, and any other mods sitting next to the game's exe get moved to a backup folder instead of deleted, so you can grab them back later. Mods you packed into the game's files by hand aren't touched, Verify in Steam is what undoes those.</span></div>
           <button id="moVanilla">Back to vanilla</button>
         </div>
         <div id="moAsk" hidden>
@@ -7881,7 +7883,13 @@ const More = (() => {
     syncTools();
   }
 
-  function note(text){ if (panel) $("#moNote").textContent = text || ""; }
+  // the backend's reasons start lower case, being parts of sentences there
+  function sentence(text){
+    const s = String(text || "").replace(/^[a-z]/, c => c.toUpperCase());
+    return !s || /[.!?]$/.test(s) ? s : s + ".";
+  }
+
+  function note(text){ if (panel) $("#moNote").textContent = sentence(text); }
 
   function toggle(){ panel.classList.contains("on") ? close() : open(); }
   function open(){
@@ -7920,8 +7928,8 @@ const More = (() => {
     pics.hidden = !asked.shots;
     pics.dataset.on = "true";
     pics.querySelector(".t").textContent = asked.shots === 1
-      ? "Move my ReShade screenshot to Pictures"
-      : `Move my ${asked.shots} ReShade screenshots to Pictures`;
+      ? "Move my screenshot to Pictures"
+      : `Move my ${asked.shots} screenshots to Pictures`;
     $("#moAsk").hidden = false;
     $("#moVanilla").hidden = true;
     $("#moNo").focus();
@@ -7972,7 +7980,7 @@ const More = (() => {
     if (!panel || ev.gameId !== running) return;
     // the window was asked to close mid run, and kept open
     if (ev.stage === "holding"){
-      const wait = "Hold on, it's still putting the game's files back. You can close it once it's done.";
+      const wait = "Hold on, it's still putting the game's files back. You can close ArmyOfOne once it's done.";
       note(wait);
       say(wait);
       return;
@@ -8003,7 +8011,8 @@ const More = (() => {
     const log = $("#moLog");
     const parts = [];
     if (ev.error){
-      parts.push(`<div class="head bad">Something went wrong partway through.</div><div>${esc(ev.error)}</div>`);
+      const head = ev.untouched ? "Couldn't start, so nothing got touched." : "Something went wrong partway through.";
+      parts.push(`<div class="head bad">${head}</div><div>${esc(sentence(ev.error))}</div>`);
     } else if (ev.unsure){
       // all of ours came off, it just wouldn't guess at a folder it isn't sure is the game's
       parts.push(`<div class="head">Took off everything ArmyOfOne installed.</div>`,
