@@ -316,7 +316,10 @@ class Game:
             for path in Path(self.install_dir).rglob("*"):
                 rel = path.relative_to(self.install_dir).as_posix()
                 key = rel.lower()
-                if key.startswith(".patcher-undo"):
+                # Back to vanilla's backup holds the game folder's own layout,
+                # so a mod dropped again would otherwise match its old spot in
+                # there and land where the game never looks
+                if key.startswith(".patcher-undo") or key.partition("/")[0] == "armyofone backup":
                     continue
                 if path.is_dir():
                     folders[key] = rel
