@@ -289,3 +289,76 @@ def test_a_mod_dropped_again_never_matches_its_spot_in_the_backup(tmp_path):
 
     assert not any(k.startswith("armyofone backup") for k in [*files, *folders])
     assert "config.ini" not in leaves
+
+
+def test_the_real_xiii_folder_comes_back_to_exactly_what_steam_ships(tmp_path):
+    # Cody's XIII bin as filmed: our NovaFix, shim, Save Anywhere and ReShade
+    # applied for real, plus what playing on it leaves behind
+    m, root, home = game(tmp_path, "ffxiii")
+    (home / "untouched.exe").write_bytes(b"an old 4GB tool's copy")
+    state = tmp_path / "state.json"
+    wanted = {"install_novafix", "install_dinput8_shim", "install_save_anywhere", "install_reshade"}
+    results = apply(root, m, state, wanted)
+    went = {r.patch_id for r in results if r.status == "applied"}
+    assert {"install_novafix", "install_reshade", "install_save_anywhere"} <= went, \
+        [(r.patch_id, r.status, r.detail) for r in results if r.patch_id in wanted]
+    (home / "NovaFix.log").write_bytes(b"a run")
+    (home / "ReShade" / "Screenshots").mkdir(parents=True)
+    (home / "ReShade" / "Screenshots" / "ffxiiiimg 2026-12-10.png").write_bytes(b"shot")
+    debug = home / "addons" / "xiii-save-anywhere" / "debug"
+    debug.mkdir(parents=True)
+    (debug / "pause-1.bin").write_bytes(b"dump")
+    shipped = {p.name: p.read_bytes() for p in home.iterdir() if p.name.lower() in
+               vanilla.SHIPPED["ffxiii"]}
+    album = tmp_path / "Pictures"
+
+    done = vanilla.back_to_vanilla(root, m, state, album=album, today=DAY)
+
+    assert done.ok, (done.reverted, done.stuck)
+    assert load_state(state)["applied_patches"] == {}
+    left = sorted(p.name for p in home.iterdir())
+    assert left == sorted([*shipped, "untouched.exe"]), left
+    assert {n: (home / n).read_bytes() for n in shipped} == shipped
+    assert [p.read_bytes() for p in album.iterdir()] == [b"shot"]
+    # nothing of ours went to the backup as somebody's mod: only what playing made
+    if done.vault:
+        backed = everything(done.vault)
+        assert not any(name.endswith(("d3d9.dll", "dinput8.dll", ".asi")) for name in backed), backed
+
+
+def test_the_real_xiii2_folder_loses_only_its_logs(tmp_path):
+    # XIII-2's bin as it is now: vanilla, an old tool's exe copies and two logs
+    m, root, home = game(tmp_path, "ffxiii2")
+    (home / "ffxiii2img.exe.Backup").write_bytes(b"copy")
+    (home / "untouched.exe").write_bytes(b"copy")
+    (home / "HDTextures.log").write_bytes(b"log")
+    (home / "lr-input-probe.log").write_bytes(b"log")
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert done.ok
+    assert sorted(Path(p).name for p in done.moved) == ["HDTextures.log", "lr-input-probe.log"]
+    assert (home / "ffxiii2img.exe.Backup").is_file() and (home / "untouched.exe").is_file()
+
+
+def test_the_real_lr_folder_keeps_steams_own_folders(tmp_path):
+    # LR's exe sits in the top folder, so whatever Steam keeps there has to stay
+    m, root, home = game(tmp_path, "ffxiii3")
+    (root / ".patcher-undo").mkdir()
+    (root / "_CommonRedist" / "DirectX").mkdir(parents=True)
+    (root / "_CommonRedist" / "DirectX" / "DXSETUP.exe").write_bytes(b"MZ")
+    (root / "SomethingElse").mkdir()
+    state = tmp_path / "state.json"
+    results = apply(root, m, state, {"install_novafix", "install_lr_mouse", "install_reshade"})
+    assert "install_novafix" in {r.patch_id for r in results if r.status == "applied"}
+    (root / "NovaFixCrashDumps").mkdir()
+    (root / "NovaFixCrashDumps" / "crash.dmp").write_bytes(b"dump")
+
+    done = vanilla.back_to_vanilla(root, m, state, today=DAY)
+
+    assert done.ok, (done.reverted, done.stuck)
+    assert (root / "_CommonRedist" / "DirectX" / "DXSETUP.exe").is_file()
+    assert (root / "SomethingElse").is_dir()
+    assert (root / "weiss_data" / "sys" / "white_imga.win32.bin").read_bytes() == b"the game"
+    assert not (root / "d3d9.dll").exists() and not (root / "addons").exists()
+    assert sorted(done.moved) == ["NovaFixCrashDumps"]

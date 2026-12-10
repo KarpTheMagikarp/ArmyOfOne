@@ -33,6 +33,10 @@ SHIPPED = {
 MODDY = {".dll", ".asi", ".ini", ".log", ".txt", ".cfg", ".json", ".toml", ".yml", ".yaml",
          ".md", ".dmp", ".fx", ".fxh", ".backup", ".bak", ".old", ".off", ".prev"}
 PICTURES = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".jxr"}
+# the folders mods are known to use beside an exe: NovaFix's add-on folders,
+# ReShade's, the ASI loaders' and NovaFix's crash dumps
+MOD_DIRS = {"addons", "extra", "extras", "mods", "dll", "reshade", "reshade-shaders",
+            "novafixcrashdumps", "scripts", "plugins", "screenshots"}
 
 README = """These were in your game folder when you hit Back to vanilla in ArmyOfOne.
 They don't do anything sitting in here, since the game only loads mods from
@@ -83,7 +87,7 @@ def exe_dir(install_dir: Path, manifest) -> Path:
     return (Path(install_dir) / manifest.executable_relative_path).parent
 
 
-def _stays(entry: Path, game_id: str) -> bool:
+def _stays(entry: Path, game_id: str, top: bool) -> bool:
     name = entry.name.lower()
     if name in SHIPPED.get(game_id, ()) or name.startswith(".") or entry.name == VAULT:
         return True
@@ -91,14 +95,21 @@ def _stays(entry: Path, game_id: str) -> bool:
     # inert, and the only clean copy if something ever goes wrong with the real one
     if name.endswith(".exe") or ".exe." in name:
         return True
-    return entry.is_file() and entry.suffix.lower() not in MODDY | PICTURES
+    if entry.is_dir():
+        # Lightning's exe is in the game's top folder, where Steam can put
+        # folders of its own (_CommonRedist on some installs), so only a folder
+        # mods are known to use moves from there. XIII's and XIII-2's bin
+        # ships no folders, so any folder in it is a mod's
+        return top and name not in MOD_DIRS
+    return entry.suffix.lower() not in MODDY | PICTURES
 
 
 def leftovers(install_dir: Path, manifest) -> list:
     """what's beside the exe that a Steam install doesn't have, top level only"""
     home = exe_dir(install_dir, manifest)
+    top = home.resolve() == Path(install_dir).resolve()
     try:
-        return sorted(e for e in home.iterdir() if not _stays(e, manifest.game_id))
+        return sorted(e for e in home.iterdir() if not _stays(e, manifest.game_id, top))
     except OSError:
         return []
 
@@ -156,6 +167,27 @@ def _loaders_off(install_dir: Path, manifest) -> list:
     return out
 
 
+def _drop_if_empty(folder: Path) -> None:
+    """
+    a folder with no files anywhere under it, gone. Revert takes our add-ons'
+    files and leaves their folders, and moved as they are they'd read as
+    somebody's mod in the backup when there's nothing in them to keep
+    """
+    if not folder.is_dir() or folder.is_symlink():
+        return
+    for inner in sorted((p for p in folder.rglob("*") if p.is_dir() and not p.is_symlink()),
+                        key=lambda p: len(p.parts), reverse=True):
+        try:
+            inner.rmdir()
+        except OSError:
+            pass
+    try:
+        folder.rmdir()
+    except OSError:
+        # something's in it, so it moves with everything else
+        pass
+
+
 def _fresh(parent: Path, stem: str) -> Path:
     """a folder that's not there yet, so two runs on one day never share one"""
     n = 1
@@ -197,6 +229,8 @@ def back_to_vanilla(install_dir: Path, manifest, state_path: Path, album: Path |
     if not all(r.ok for r in done.reverted):
         return done
 
+    for entry in leftovers(install_dir, manifest):
+        _drop_if_empty(entry)
     going = leftovers(install_dir, manifest)
     done.swept = True
     if not going:
