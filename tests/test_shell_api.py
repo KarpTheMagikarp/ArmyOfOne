@@ -900,3 +900,92 @@ def test_a_shim_that_will_not_delete_is_not_reported_as_removed(shell, monkeypat
     assert events[-1]["undone"] is False
     assert "dinput8.dll" in events[-1]["detail"]
     assert "couldn't be removed" in events[-1]["detail"]
+
+
+def test_back_to_vanilla_waits_its_turn_with_apply(shell):
+    """it moves files Apply writes, so the two share Apply's lock"""
+    api = shell.Api()
+    api._running = lambda game: ""
+    assert api._busy.acquire(blocking=False)
+    try:
+        result = api.back_to_vanilla("ff13", True)
+        assert result["started"] is False and result["ok"] is False
+    finally:
+        api._busy.release()
+
+
+def test_back_to_vanilla_runs_off_the_window_thread_and_says_when_its_done(shell, tmp_path,
+                                                                           monkeypatch):
+    from patcher import vanilla
+    from patcher.manifest import load_manifest
+
+    manifest = load_manifest(REPO_ROOT / "manifests" / "ffxiii2.json")
+    root = tmp_path / "game"
+    home = (root / manifest.executable_relative_path).parent
+    home.mkdir(parents=True)
+    (home / "ffxiii2img.exe").write_bytes(b"MZ")
+    (home / "winmm.dll").write_bytes(b"someone's audio fix")
+    monkeypatch.setattr("patcher.paths.state_path_for", lambda game_id: tmp_path / "state.json")
+    patcher = type("P", (), {"scan": lambda self, g: {"found": True, "path": str(root)},
+                             "manifest_for": lambda self, g: manifest,
+                             "game_running": lambda self, g: ""})()
+    api = shell.Api()
+    api._patcher = lambda: patcher
+    heard, finished = [], threading.Event()
+
+    def emit(event):
+        heard.append(event)
+        if event.get("stage") == "done":
+            finished.set()
+    api._emit = emit
+
+    assert api.back_to_vanilla("ff13-2", False)["started"] is True
+    assert finished.wait(10)
+    done = heard[-1]
+    assert done["type"] == "vanilla" and done["ok"] is True, done
+    assert done["moved"] == [str(home.relative_to(root) / "winmm.dll")]
+    assert (Path(done["vault"]) / home.relative_to(root) / "winmm.dll").is_file()
+    # and the lock's free again for the next Apply
+    assert api._busy.acquire(blocking=False)
+    api._busy.release()
+    assert api._applying is None
+
+
+def test_the_folder_it_opens_is_worked_out_not_taken_from_the_page(shell, tmp_path, monkeypatch):
+    from patcher.manifest import load_manifest
+    from patcher.vanilla import VAULT
+
+    manifest = load_manifest(REPO_ROOT / "manifests" / "ffxiii2.json")
+    (tmp_path / VAULT).mkdir()
+    patcher = type("P", (), {"scan": lambda self, g: {"found": True, "path": str(tmp_path)},
+                             "manifest_for": lambda self, g: manifest})()
+    opened = []
+    monkeypatch.setattr(shell.subprocess, "Popen", lambda args: opened.append(args[-1]))
+    monkeypatch.setattr(shell.sys, "platform", "linux")
+    api = shell.Api()
+    api._patcher = lambda: patcher
+
+    assert api.open_vanilla_folder("ff13-2", "C:\\Windows")["ok"] is True
+    assert opened == [str(tmp_path / VAULT)]
+
+
+def test_back_to_vanilla_waits_for_a_drop_still_going_in(shell):
+    api = shell.Api()
+    api._running = lambda game: ""
+    for flag in ("_installing_mod", "_unpacking"):
+        setattr(api, flag, True)
+        result = api.back_to_vanilla("ff13", True)
+        setattr(api, flag, False)
+        assert result["started"] is False and "Mods tab" in result["error"]
+    # and it never took the lock on the way out
+    assert api._busy.acquire(blocking=False)
+    api._busy.release()
+
+
+def test_launch_and_remove_wait_out_back_to_vanilla_on_that_game(shell):
+    api = shell.Api()
+    api._running = lambda game: ""
+    api._vanilla_game = "ff13"
+
+    assert api.launch_game("ff13")["ok"] is False
+    assert "vanilla" in api.remove_addon("ff13", "HD Fonts and GUI", "loader")["error"]

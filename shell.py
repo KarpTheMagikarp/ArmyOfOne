@@ -926,6 +926,11 @@ class Api:
         # so before anything starts. Each holds the ui game id it is running for.
         self._hd_game = None
         self._applying = None
+        # the game Back to vanilla is sweeping, which Launch and the drawer's
+        # Remove keep off until it's done
+        self._vanilla_game = None
+        # the Mods tab's HD Project Remove, which restores the archives
+        self._restoring_hd = False
         self._gate = threading.Lock()
         # the last game switch's launcher check, off the UI thread
         self._settling = None
@@ -1968,6 +1973,21 @@ class Api:
 
     def restore_hd_project(self, ui_game_id: str) -> dict:
         """
+        the restore below, marked as going for its whole run. It's minutes on
+        the bridge thread and takes no lock of its own, so Back to vanilla,
+        which always restores the same archives, has this to wait on
+        """
+        with self._gate:
+            if self._restoring_hd:
+                return {"ok": False, "error": "the HD Project is already going back off"}
+            self._restoring_hd = True
+        try:
+            return self._restore_hd_project(ui_game_id)
+        finally:
+            self._restoring_hd = False
+
+    def _restore_hd_project(self, ui_game_id: str) -> dict:
+        """
         puts the archives back from the copy taken before the first install.
 
         ours, not the mod's. Its own uninstall restores from a cache inside the
@@ -2043,6 +2063,121 @@ class Api:
             if self._log:
                 self._log.exception("putting the drawer's mods back after a restore")
         return {"ok": True, "restored": [p.name for p in put_back], "cameOff": off}
+
+    def vanilla_survey(self, ui_game_id: str) -> dict:
+        """what Back to vanilla's confirm needs: the game's name and its screenshot count"""
+        from patcher.vanilla import screenshots
+
+        resolved = self._patcher().scan(ui_game_id)
+        manifest = self._patcher().manifest_for(ui_game_id)
+        if manifest is None or not resolved.get("found") or not resolved.get("path"):
+            return {"ok": False, "error": resolved.get("error") or "couldn't find the game"}
+        return {"ok": True, "name": manifest.display_name,
+                "screenshots": len(screenshots(Path(resolved["path"]), manifest))}
+
+    def back_to_vanilla(self, ui_game_id: str, keep_pictures: bool = True) -> dict:
+        """
+        starts Back to vanilla and returns at once, like apply(): the HD
+        Project's restore alone is gigabytes, and this runs on the window's
+        thread. The page hears it as "vanilla" events.
+        """
+        running = self._running(ui_game_id)
+        if running:
+            return {"ok": False, "started": False, "error": running}
+        with self._gate:
+            if self._hd_running:
+                return {"ok": False, "started": False,
+                        "error": "the HD install is using the game's archives. Try again once "
+                                 "it has finished."}
+            # a drop still going in puts loose files beside the exe while the
+            # sweep moves them, and records itself as in with its files backed up
+            if self._unpacking or self._installing_mod:
+                return {"ok": False, "started": False,
+                        "error": "a mod's still going in from the Mods tab. Try again once "
+                                 "it's done."}
+            if self._restoring_hd:
+                return {"ok": False, "started": False,
+                        "error": "the HD Project is still coming off from the Mods tab. Try "
+                                 "again once it's done."}
+            # the same lock as Apply, so neither can start while the other's moving files
+            if not self._busy.acquire(blocking=False):
+                return {"ok": False, "started": False, "error": "a patch run is already going"}
+            self._applying = ui_game_id
+            self._vanilla_game = ui_game_id
+        threading.Thread(target=self._vanilla, args=(ui_game_id, bool(keep_pictures)),
+                         daemon=True).start()
+        return {"ok": True, "started": True, "error": None}
+
+    def open_vanilla_folder(self, ui_game_id: str, which: str) -> dict:
+        """
+        Explorer on the backup folder or the screenshots, worked out here from
+        the game rather than taken from the page, so the page can't name any
+        other folder
+        """
+        from patcher.vanilla import VAULT, album_for
+
+        manifest = self._patcher().manifest_for(ui_game_id)
+        resolved = self._patcher().scan(ui_game_id)
+        if manifest is None or not resolved.get("path"):
+            return {"ok": False, "error": "couldn't find the game"}
+        folder = (album_for(manifest) if which == "pictures"
+                  else Path(resolved["path"]) / VAULT)
+        if not folder.is_dir():
+            return {"ok": False, "error": "that folder isn't there any more"}
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(folder))
+            else:
+                subprocess.Popen(["xdg-open", str(folder)])
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "path": str(folder)}
+
+    def _vanilla(self, ui_game_id: str, keep_pictures: bool) -> None:
+        from patcher.paths import state_path_for
+        from patcher.vanilla import album_for, back_to_vanilla
+
+        def say(text):
+            self._emit({"type": "vanilla", "stage": "line", "gameId": ui_game_id, "text": text})
+
+        try:
+            resolved = self._patcher().scan(ui_game_id)
+            manifest = self._patcher().manifest_for(ui_game_id)
+            if manifest is None or not resolved.get("found") or not resolved.get("path"):
+                self._emit({"type": "vanilla", "stage": "done", "gameId": ui_game_id, "ok": False,
+                            "error": resolved.get("error") or "couldn't find the game"})
+                return
+            done = back_to_vanilla(Path(resolved["path"]), manifest,
+                                   state_path_for(manifest.game_id),
+                                   album=album_for(manifest) if keep_pictures else None,
+                                   on_line=say)
+            if self._log:
+                for r in done.reverted:
+                    self._log.info("back to vanilla: %s %s - %s", r.label,
+                                   "ok" if r.ok else "FAILED", r.detail)
+                for name in done.moved:
+                    self._log.info("back to vanilla: moved %s to %s", name, done.vault)
+                for why in done.stuck:
+                    self._log.warning("back to vanilla: couldn't move %s", why)
+            self._emit({
+                "type": "vanilla", "stage": "done", "gameId": ui_game_id, "ok": done.ok,
+                "swept": done.swept,
+                "failed": [{"label": r.label, "detail": r.detail} for r in done.reverted if not r.ok],
+                "tookOff": len(done.took_off),
+                "moved": done.moved, "stuck": done.stuck,
+                "vault": str(done.vault) if done.vault else None,
+                "pictures": len(done.pictures),
+                "album": str(done.album) if done.album else None})
+        except Exception as e:
+            if self._log:
+                self._log.exception("back to vanilla failed")
+            # the page waits on done to come out of its busy state
+            self._emit({"type": "vanilla", "stage": "done", "gameId": ui_game_id, "ok": False,
+                        "error": str(e)})
+        finally:
+            self._applying = None
+            self._vanilla_game = None
+            self._busy.release()
 
     def _settle_lifted(self, install_dir: Path, lifted, say) -> None:
         """a restore cut short: what it took out of the drawer goes back on what's there"""
@@ -2198,6 +2333,9 @@ class Api:
                                 or self._installing_mod):
             return {"ok": False, "error": "something is running on this game's archives, so "
                                           "take it off once that's done."}
+        if self._vanilla_game == ui_game_id:
+            return {"ok": False, "error": "it's going back to vanilla right now, which takes "
+                                          "this off anyway."}
         running = self._running(ui_game_id)
         if running:
             return {"ok": False, "error": running}
@@ -2307,6 +2445,11 @@ class Api:
         if self._hd_running and self._hd_game == game_id:
             return {"ok": False, "error": "the HD install is rewriting this game's archives. "
                                           "Launch once it has finished."}
+        # and the game holding its files open would leave them half swept,
+        # besides putting back the GPU setting Revert just let go of
+        if self._vanilla_game == game_id:
+            return {"ok": False, "error": "it's going back to vanilla right now. Launch once "
+                                          "that's finished."}
         patcher = self._patcher()
         try:
             app_id = patcher.steam_app_id(game_id)
