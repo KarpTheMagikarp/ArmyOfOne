@@ -57,26 +57,34 @@ def downloads_folder() -> Path:
     never see anything.
     """
     import os
-    import sys
 
-    if sys.platform == "win32":
-        try:
-            import ctypes
-            import ctypes.wintypes
-
-            # FOLDERID_Downloads
-            guid = "{374DE290-123F-4565-9164-39C4925E467B}"
-            buf = ctypes.c_wchar_p()
-            if ctypes.windll.shell32.SHGetKnownFolderPath(
-                ctypes.byref(_guid_to_struct(guid)), 0, None, ctypes.byref(buf)
-            ) == 0:
-                return Path(buf.value)
-        except Exception:
-            pass
+    found = known_folder("{374DE290-123F-4565-9164-39C4925E467B}")    # FOLDERID_Downloads
+    if found is not None:
+        return found
     env = os.environ.get("XDG_DOWNLOAD_DIR")
     if env:
         return Path(env)
     return Path.home() / "Downloads"
+
+
+def known_folder(guid: str) -> Path | None:
+    """one of Windows' known folders by its FOLDERID, wherever it's been moved to"""
+    import sys
+
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        import ctypes.wintypes
+
+        buf = ctypes.c_wchar_p()
+        if ctypes.windll.shell32.SHGetKnownFolderPath(
+            ctypes.byref(_guid_to_struct(guid)), 0, None, ctypes.byref(buf)
+        ) == 0:
+            return Path(buf.value)
+    except Exception:
+        pass
+    return None
 
 
 def _guid_to_struct(guid: str):
