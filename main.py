@@ -120,7 +120,7 @@ def hd_pack_staging_dir(game_domain: str) -> Path:
 MANIFEST_PATHS = discover_manifests()
 
 # release tags are compared against each manifest's manifest_version, so tag
-# releases to match (v1.1.0). A repo with no releases yet just 404s quietly
+# releases to match (v1.1.1). A repo with no releases yet just 404s quietly
 GITHUB_RELEASES_API_URL = "https://api.github.com/repos/KarpTheMagikarp/ArmyOfOne/releases/latest"
 
 STATUS_LABELS = {
