@@ -2424,7 +2424,13 @@ class Api:
             return {"ok": False, "busy": True,
                     "error": MOD_GOING_IN.replace("Drop this one again", again) if version
                     else MOD_GOING_IN}
-        self._installing_mod = True
+        # again, and taken under the gate: Back to vanilla checks this flag
+        # there, and _running above is slow enough for one to start meanwhile
+        with self._gate:
+            if self._applying == ui_game_id:
+                return {"ok": False, "error": f"a patch run is going on this game. {again} once "
+                                              "that's finished."}
+            self._installing_mod = True
         try:
             return self._patcher().install_mod(
                 str(ui_game_id), str(file_path), origin=str(origin) if origin else None,
