@@ -31,7 +31,8 @@ def fake_pe():
 
 def game(tmp_path, game_id="ffxiii2"):
     m = load_manifest(REPO / "manifests" / f"{game_id}.json")
-    root = tmp_path / game_id
+    # where Steam puts every game, which the sweep holds out for
+    root = tmp_path / "steamapps" / "common" / game_id
     exe = root / m.executable_relative_path
     exe.parent.mkdir(parents=True)
     exe.write_bytes(fake_pe())
@@ -493,3 +494,19 @@ def test_a_mods_empty_subfolders_go_with_it(tmp_path):
     # our emptied add-ons folder is the one thing cleared rather than moved
     assert not (home / "addons").exists()
     assert not (done.vault / home.relative_to(root) / "addons").exists()
+
+
+def test_a_copy_outside_steams_own_folders_only_gets_reverted(tmp_path):
+    # LR copied by hand into a shared Games folder: everything else in there
+    # belongs to other programs, so nothing beside it moves
+    m, root, home = game(tmp_path, "ffxiii3")
+    shared = tmp_path / "Games"
+    shutil.move(str(root), str(shared))
+    (shared / "plugins").mkdir()
+    (shared / "plugins" / "other.dll").write_bytes(b"another program's")
+    (shared / "vcruntime140.dll").write_bytes(b"another program's")
+
+    done = vanilla.back_to_vanilla(shared, m, tmp_path / "state.json", today=DAY)
+
+    assert not done.swept and "Steam folder" in done.unsure
+    assert (shared / "plugins" / "other.dll").is_file() and (shared / "vcruntime140.dll").is_file()

@@ -226,13 +226,17 @@ def _drop_if_empty(folder: Path) -> None:
 def _not_the_games_folder(install_dir: Path, manifest) -> str:
     """
     a reason not to sweep, when the exe's folder might be holding more than the
-    game. Lightning's exe sits in its top folder, so one installed straight into
-    a drive or a shared folder would have unrelated files beside it
+    game. Steam always gives a game its own steamapps\common\<game> folder, so
+    anything else is a copy somebody put somewhere by hand, and Lightning's exe
+    sitting in its top folder could have another program's files beside it
     """
+    install_dir = Path(install_dir)
     home = exe_dir(install_dir, manifest)
     data = DATA.get(manifest.game_id)
-    if home.parent == home or (data and not (Path(install_dir) / data).is_dir()):
-        return ("The game isn't in a folder of its own, so nothing else beside it was moved. "
+    steams = [p.name.lower() for p in (install_dir.parent, install_dir.parent.parent)]
+    if home.parent == home or steams != ["common", "steamapps"] \
+            or (data and not (install_dir / data).is_dir()):
+        return ("The game isn't in its own Steam folder, so nothing else beside it was moved. "
                 "Anything left over there is yours to sort out by hand.")
     return ""
 

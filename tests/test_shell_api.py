@@ -920,7 +920,7 @@ def test_back_to_vanilla_runs_off_the_window_thread_and_says_when_its_done(shell
     from patcher.manifest import load_manifest
 
     manifest = load_manifest(REPO_ROOT / "manifests" / "ffxiii2.json")
-    root = tmp_path / "game"
+    root = tmp_path / "steamapps" / "common" / "game"
     home = (root / manifest.executable_relative_path).parent
     home.mkdir(parents=True)
     (home / "ffxiii2img.exe").write_bytes(b"MZ")
