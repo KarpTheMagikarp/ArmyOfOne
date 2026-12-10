@@ -496,7 +496,7 @@ def _drop_logs(install_dir: Path, patch, record: dict) -> None:
 
 
 def revert_all(install_dir: Path, manifest, state_path: Path,
-               patch_ids: set | None = None) -> list:
+               patch_ids: set | None = None, on_line=None) -> list:
     """
     every applied patch undone, with the mods the Mods drawer put into the
     archives taken off around them when it's all of it. Those go first, while
@@ -509,7 +509,7 @@ def revert_all(install_dir: Path, manifest, state_path: Path,
     if patch_ids is not None:
         return _revert_patches(install_dir, manifest, state_path, patch_ids)
     first = _files_off(install_dir)
-    results = _revert_patches(install_dir, manifest, state_path, patch_ids)
+    results = _revert_patches(install_dir, manifest, state_path, patch_ids, on_line)
     first = _files_after(install_dir, first)
     try:
         # one taken off after the HD backup was taken came back with it
@@ -606,7 +606,7 @@ def _files_after(install_dir: Path, first: list) -> list:
 
 
 def _revert_patches(install_dir: Path, manifest, state_path: Path,
-                    patch_ids: set | None = None) -> list:
+                    patch_ids: set | None = None, on_line=None) -> list:
     """
     undoes every applied patch in reverse order, since later patches can sit
     on earlier ones. The HD restore goes in between: an injection with nothing
@@ -633,7 +633,7 @@ def _revert_patches(install_dir: Path, manifest, state_path: Path,
     first = [p for p in ordered
              if _when(applied_at(p)) > taken and not _targets(applied[p.id]) & going]
     results = [revert_patch(install_dir, manifest, patch, state_path) for patch in first]
-    hd = _revert_hd(install_dir, manifest, state_path)
+    hd = _revert_hd(install_dir, manifest, state_path, on_line)
     results.append(hd)
     back = {_same(p) for p in hd.paths}
     for patch in ordered:
@@ -1002,7 +1002,7 @@ def _hd_backup_time(install_dir: Path) -> float | None:
     return backup_taken_at(undo_store_for(install_dir) / "hdproject")
 
 
-def _revert_hd(install_dir: Path, manifest, state_path: Path) -> RevertResult:
+def _revert_hd(install_dir: Path, manifest, state_path: Path, on_line=None) -> RevertResult:
     """the HD Project's archives back from its own backup, verified on the way"""
     from patcher.mods.hd_install import (InstallError, RestoreIncomplete, grown_since_backup,
                                          restore, restore_prep)
@@ -1011,7 +1011,8 @@ def _revert_hd(install_dir: Path, manifest, state_path: Path) -> RevertResult:
     label = "The FF XIII HD Project" if patch is None else patch.label
     prep = restore_prep(install_dir, undo_store_for(install_dir))
     try:
-        put_back = restore(prep)
+        # gigabytes of copying, so a window has something to show meanwhile
+        put_back = restore(prep, on_line=on_line)
     except RestoreIncomplete as e:
         return RevertResult(HD_PATCH, label, False, str(e), [p.name for p in e.restored],
                             [str(p) for p in e.restored])

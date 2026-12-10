@@ -134,7 +134,7 @@ def test_the_hd_restore_takes_its_place_by_when_the_backup_was_taken(tmp_path, m
     monkeypatch.setattr(revert, "revert_patch",
                         lambda d, m, p, s: order.append(p.id) or SimpleNamespace(ok=True))
     monkeypatch.setattr(revert, "_revert_hd",
-                        lambda d, m, s: order.append("hd") or SimpleNamespace(ok=True, paths=[]))
+                        lambda d, m, s, *more: order.append("hd") or SimpleNamespace(ok=True, paths=[]))
 
     revert.revert_all(tmp_path, manifest, state_path)
 
