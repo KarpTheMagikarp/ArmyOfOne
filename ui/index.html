@@ -7851,7 +7851,7 @@ const More = (() => {
         </div>
         <div id="moAsk" hidden>
           <p class="q"></p>
-          <p>This takes off everything ArmyOfOne installed, HD Project included. Your other mods go into the <em>ArmyOfOne backup</em> folder in your game folder, so nothing gets lost.</p>
+          <p>This takes off everything ArmyOfOne installed, HD Project included. Your other mods go into the <em>ArmyOfOne backup</em> folder in your game folder, so nothing gets lost. If you ever uninstall the game, copy that folder somewhere else first.</p>
           <div class="pics" data-on="true" hidden><span class="box"></span><span class="t"></span></div>
           <div class="btns"><button id="moYes">Back to vanilla</button><button id="moNo" class="go">Cancel</button></div>
         </div>
@@ -7970,6 +7970,13 @@ const More = (() => {
 
   function receive(ev){
     if (!panel || ev.gameId !== running) return;
+    // the window was asked to close mid run, and kept open
+    if (ev.stage === "holding"){
+      const wait = "Hold on, it's still putting the game's files back. You can close it once it's done.";
+      note(wait);
+      say(wait);
+      return;
+    }
     if (ev.stage === "line"){
       const line = $("#moLog .line");
       // the newest thing it's doing, one line: the full list goes to patcher.log
@@ -8022,10 +8029,18 @@ const More = (() => {
         `<button data-open="backup">Open the backup folder</button>`);
       if (ev.pictures) parts.push(`<div>Your ${ev.pictures === 1 ? "screenshot is" : ev.pictures + " screenshots are"} in your Pictures folder, under ArmyOfOne.</div>`,
                                   `<button data-open="pictures">Show me</button>`);
+      if (ev.picturesStayed){
+        const which = ev.picturesStayed === 1 ? "your screenshot" : `${ev.picturesStayed} screenshots`;
+        const are = ev.picturesStayed === 1 ? "it's" : "they're";
+        parts.push(ev.picturesBlocked
+          ? `<div>Windows didn't let ArmyOfOne into your Pictures folder, so ${which} ${ev.picturesStayed === 1 ? "is" : "are"} ${ev.vault ? "in the backup folder" : "still in the game folder"} instead. That's usually Controlled folder access in Windows Security.</div>`
+          : `<div>Couldn't put ${which} in your Pictures folder, so ${are} ${ev.vault ? "in the backup folder" : "still in the game folder"} instead.</div>`);
+      }
       if (!ev.tookOff && !moved && !ev.pictures && !(ev.stuck || []).length)
         parts.push(`<div>It was already vanilla, so there was nothing to do.</div>`);
+      // each one already says why, in words to act on
       if ((ev.stuck || []).length)
-        parts.push(`<div class="bad">Couldn't move ${ev.stuck.map(esc).join(", ")}. If the game or another program has ${ev.stuck.length === 1 ? "it" : "them"} open, close it and try again, or move ${ev.stuck.length === 1 ? "it" : "them"} out by hand. The log has the details.</div>`);
+        parts.push(`<div class="bad">These stayed where they were:<br>${ev.stuck.map(esc).join("<br>")}</div>`);
     }
     log.innerHTML = parts.join("");
     log.hidden = false;

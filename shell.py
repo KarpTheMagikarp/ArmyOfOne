@@ -21,6 +21,7 @@ import threading
 import time
 import weakref
 import webbrowser
+from contextlib import contextmanager
 from email.utils import formatdate
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -931,6 +932,8 @@ class Api:
         self._vanilla_game = None
         # the Mods tab's HD Project Remove, which restores the archives
         self._restoring_hd = False
+        # supplied files and NovaFix addons going in, which Back to vanilla waits out
+        self._side_writes = 0
         self._gate = threading.Lock()
         # the last game switch's launcher check, off the UI thread
         self._settling = None
@@ -2091,7 +2094,7 @@ class Api:
                                  "it has finished."}
             # a drop still going in puts loose files beside the exe while the
             # sweep moves them, and records itself as in with its files backed up
-            if self._unpacking or self._installing_mod:
+            if self._unpacking or self._installing_mod or self._side_writes:
                 return {"ok": False, "started": False,
                         "error": "a mod's still going in from the Mods tab. Try again once "
                                  "it's done."}
@@ -2133,6 +2136,40 @@ class Api:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "path": str(folder)}
 
+    def _vanilla_on(self, ui_game_id) -> str:
+        """the refusal for anything that writes beside the exe while Back to vanilla is sweeping it"""
+        if ui_game_id and self._vanilla_game == ui_game_id:
+            return "it's going back to vanilla right now. Try again once that's finished."
+        return ""
+
+    @contextmanager
+    def _beside_exe(self, ui_game_id):
+        """
+        counts an install that isn't Apply's or the Mods tab's, so Back to
+        vanilla waits for it like it waits for theirs. Yields the refusal, or ""
+        """
+        with self._gate:
+            refusal = self._vanilla_on(ui_game_id)
+            self._side_writes += not refusal
+        try:
+            yield refusal
+        finally:
+            if not refusal:
+                with self._gate:
+                    self._side_writes -= 1
+
+    def _may_close(self, *_) -> bool:
+        """
+        pywebview's closing hook: False keeps the window open. Back to vanilla's
+        thread dies with the window, and mid HD restore that's a game half put
+        back and gigabytes of copy left lying in its folder
+        """
+        game = self._vanilla_game
+        if game is None:
+            return True
+        self._emit({"type": "vanilla", "stage": "holding", "gameId": game})
+        return False
+
     def _vanilla(self, ui_game_id: str, keep_pictures: bool) -> None:
         from patcher.paths import state_path_for
         from patcher.vanilla import album_for, back_to_vanilla
@@ -2147,10 +2184,10 @@ class Api:
                 self._emit({"type": "vanilla", "stage": "done", "gameId": ui_game_id, "ok": False,
                             "error": resolved.get("error") or "couldn't find the game"})
                 return
+            album = album_for(manifest) if keep_pictures else None
             done = back_to_vanilla(Path(resolved["path"]), manifest,
-                                   state_path_for(manifest.game_id),
-                                   album=album_for(manifest) if keep_pictures else None,
-                                   on_line=say)
+                                   state_path_for(manifest.game_id), album=album,
+                                   on_line=say, album_missing=keep_pictures and album is None)
             if self._log:
                 for r in done.reverted:
                     self._log.info("back to vanilla: %s %s - %s", r.label,
@@ -2166,7 +2203,8 @@ class Api:
                 "tookOff": len(done.took_off),
                 "moved": done.moved, "stuck": done.stuck,
                 "vault": str(done.vault) if done.vault else None,
-                "pictures": len(done.pictures),
+                "pictures": len(done.pictures), "picturesStayed": done.pictures_stayed,
+                "picturesBlocked": done.pictures_blocked,
                 "album": str(done.album) if done.album else None})
         except Exception as e:
             if self._log:
@@ -2269,10 +2307,12 @@ class Api:
         return {"ok": True, "started": True}
 
     def _install_supplied(self, job_id: str, path) -> dict:
-        running = self._running(self._current_game or "")
-        result = {"ok": False, "error": running} if running else self._patcher().install_dropped(
-            self._current_game or "", str(path), job_id=job_id or None,
-            cancel=self._arm_side())
+        # a watch started before Back to vanilla can finish in the middle of it
+        with self._beside_exe(self._current_game) as refusal:
+            running = self._running(self._current_game or "") or refusal
+            result = {"ok": False, "error": running} if running else \
+                self._patcher().install_dropped(self._current_game or "", str(path),
+                                                job_id=job_id or None, cancel=self._arm_side())
         self._emit({"type": "acquire", "stage": "installed", "jobId": job_id,
                     **{k: v for k, v in result.items() if k != "jobId"}})
         return result
@@ -2308,11 +2348,12 @@ class Api:
         return result
 
     def install_addon(self, ui_game_id: str, file_path: str) -> dict:
-        running = self._running(ui_game_id)
-        if running:
-            return {"ok": False, "error": running}
         try:
-            return self._patcher().install_addon(str(ui_game_id), str(file_path))
+            with self._beside_exe(ui_game_id) as refusal:
+                running = self._running(ui_game_id) or refusal
+                if running:
+                    return {"ok": False, "error": running}
+                return self._patcher().install_addon(str(ui_game_id), str(file_path))
         except Exception as e:
             if self._log:
                 self._log.exception("addon install failed")
@@ -2428,6 +2469,9 @@ class Api:
         with self._gate:
             if self._hd_running and self._hd_game == game_id and language:
                 return {"ok": False, "error": VOICES_MID_INSTALL}
+            # Revert's putting NovaFix's ini back, or the sweep's moving it
+            if self._vanilla_on(game_id):
+                return {"ok": False, "error": self._vanilla_on(game_id)}
             try:
                 return self._patcher().save_novafix_settings(game_id, changes)
             except Exception as e:
@@ -2795,15 +2839,16 @@ class Api:
         watcher too, so the two routes cannot both install the same mod.
         """
         try:
-            running = self._running(self._current_game or "")
-            if running:
-                return {"ok": False, "error": running}
-            waiting = self._acquiring.get((self._current_game or "", str(job_id)))
-            if waiting is not None:
-                waiting.offer(Path(str(file_path)), source="picker")
-            return self._patcher().install_dropped(
-                self._current_game or "", str(file_path), job_id=str(job_id) or None,
-                cancel=self._arm_side())
+            with self._beside_exe(self._current_game) as refusal:
+                running = self._running(self._current_game or "") or refusal
+                if running:
+                    return {"ok": False, "error": running}
+                waiting = self._acquiring.get((self._current_game or "", str(job_id)))
+                if waiting is not None:
+                    waiting.offer(Path(str(file_path)), source="picker")
+                return self._patcher().install_dropped(
+                    self._current_game or "", str(file_path), job_id=str(job_id) or None,
+                    cancel=self._arm_side())
         except Exception as e:
             if self._log:
                 self._log.exception("supplied file failed")
@@ -3153,6 +3198,11 @@ def main() -> None:
         # ahead of it, a drop handler that failed told a log that wasn't there
         api._warm()
         install_drop_handler(w, api)
+        try:
+            w.events.closing += api._may_close
+        except Exception:
+            # an older pywebview without the hook closes as it always did
+            pass
 
     try:
         webview.start(

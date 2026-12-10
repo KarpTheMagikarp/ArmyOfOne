@@ -989,3 +989,57 @@ def test_launch_and_remove_wait_out_back_to_vanilla_on_that_game(shell):
 
     assert api.launch_game("ff13")["ok"] is False
     assert "vanilla" in api.remove_addon("ff13", "HD Fonts and GUI", "loader")["error"]
+
+
+def test_nothing_goes_in_beside_the_exe_while_back_to_vanilla_sweeps_it(shell):
+    # a Downloads watch from before the run can finish in the middle of it
+    api = shell.Api()
+    api._running = lambda game: ""
+    api._vanilla_game = api._current_game = "ff13"
+    api._emit = lambda event: None
+    api._patcher = lambda: (_ for _ in ()).throw(AssertionError("it went ahead"))
+
+    assert "vanilla" in api.supply_file("job", "C:/Downloads/mod.zip")["error"]
+    assert "vanilla" in api._install_supplied("job", "C:/Downloads/mod.zip")["error"]
+    assert "vanilla" in api.install_addon("ff13", "C:/Downloads/addon.dll")["error"]
+    assert "vanilla" in api.save_novafix_settings("ff13", {})["error"]
+    assert api._side_writes == 0
+
+
+def test_back_to_vanilla_waits_for_a_supplied_file_already_going_in(shell):
+    api = shell.Api()
+    api._running = lambda game: ""
+    api._current_game = "ff13"
+    api._emit = lambda event: None
+    started, release, heard = threading.Event(), threading.Event(), {}
+
+    def install_dropped(*a, **k):
+        started.set()
+        release.wait(5)
+        return {"ok": True}
+    api._patcher = lambda: type("P", (), {"install_dropped": staticmethod(install_dropped)})()
+    api._arm_side = lambda: None
+    going = threading.Thread(target=lambda: heard.update(api.supply_file("job", "mod.zip")))
+    going.start()
+    assert started.wait(5)
+
+    result = api.back_to_vanilla("ff13", True)
+
+    release.set()
+    going.join(5)
+    assert result["started"] is False and heard == {"ok": True}
+    assert api._side_writes == 0
+
+
+def test_the_window_stays_open_while_back_to_vanilla_is_moving_files(shell):
+    # its thread is a daemon, so closing the window mid HD restore would leave
+    # a game half put back
+    api = shell.Api()
+    heard = []
+    api._emit = heard.append
+
+    assert api._may_close() is True and heard == []
+    api._vanilla_game = "ff13"
+    # pywebview hands the closing hook nothing on some versions and the window on others
+    assert api._may_close() is False and api._may_close(object()) is False
+    assert heard[0] == {"type": "vanilla", "stage": "holding", "gameId": "ff13"}

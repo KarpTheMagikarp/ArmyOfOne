@@ -305,6 +305,8 @@ def test_the_hd_stages_the_shell_sends_are_all_understood():
     # stages are handled in a different receiver entirely.
     shell = source("shell.py")
     hd = shell[shell.index("def install_hd_project"):shell.index("def begin_acquire")]
+    # back to vanilla lives in here too but talks to More, checked below
+    hd = hd[:hd.index("def vanilla_survey")] + hd[hd.index("def _settle_lifted"):]
     stages = set(re.findall(r'emit\("(\w+)"', hd))
     stages |= set(re.findall(r'"stage": "(\w+)"', hd))
     ui = source("ui/index.html")
@@ -315,6 +317,18 @@ def test_the_hd_stages_the_shell_sends_are_all_understood():
     # started carries no payload and is deliberately not branched on
     unhandled = sorted(s for s in stages - {"started"} if f'"{s}"' not in body)
     assert not unhandled, f"stages the terminal does not handle: {unhandled}"
+
+
+def test_the_vanilla_stages_the_shell_sends_are_all_understood():
+    """the More drawer waits on done, so an unknown stage leaves it saying Working for good"""
+    shell = source("shell.py")
+    stages = set(re.findall(r'"type": "vanilla", "stage": "(\w+)"', shell))
+    ui = source("ui/index.html")
+    body = ui[ui.index("const More = (() =>"):]
+
+    assert {"line", "done", "holding"} <= stages, "vanilla stages went missing, this test has gone stale"
+    unhandled = sorted(s for s in stages if f'"{s}"' not in body)
+    assert not unhandled, f"stages the More drawer does not handle: {unhandled}"
 
 
 def test_the_manifest_categories_survive_the_build_step():
