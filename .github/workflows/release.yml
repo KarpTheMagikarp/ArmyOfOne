@@ -84,9 +84,19 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path dist/ArmyOfOne/* -DestinationPath ArmyOfOne-windows.zip
 
+      # a manual run is a trial build: the zip comes back as an artifact to try
+      # out before anything's tagged, and nothing gets published
+      - if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArmyOfOne-windows
+          path: ArmyOfOne-windows.zip
+          retention-days: 7
+
       # pinned to a commit: a third-party action with write access to releases
       # shouldn't move under us when its v2 tag does
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2
+      - if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2
         with:
           files: |
             ArmyOfOne-windows.zip
