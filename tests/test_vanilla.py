@@ -4,6 +4,7 @@ else beside the exe moves into the dated backup folder, and nothing is ever
 deleted or taken from the game itself.
 """
 
+import os
 import shutil
 import struct
 import subprocess
@@ -510,3 +511,416 @@ def test_a_copy_outside_steams_own_folders_only_gets_reverted(tmp_path):
 
     assert not done.swept and "Steam folder" in done.unsure
     assert (shared / "plugins" / "other.dll").is_file() and (shared / "vcruntime140.dll").is_file()
+
+
+def test_a_screenshot_that_only_half_moves_leaves_one_copy_not_two(tmp_path, monkeypatch):
+    # Pictures on another drive is a copy then a delete, and a read-only shot
+    # or Defender can stop the delete once the copy's made
+    m, root, home = game(tmp_path)
+    shots = home / "ReShade" / "Screenshots"
+    shots.mkdir(parents=True)
+    (shots / "shot.png").write_bytes(b"shot")
+    album = tmp_path / "Pictures"
+    real_rename, real_unlink = vanilla.os.rename, vanilla.os.unlink
+
+    def across_drives(src, dst, *a, **k):
+        if Path(dst).parent == album:
+            raise OSError(18, "Invalid cross-device link")
+        return real_rename(src, dst, *a, **k)
+
+    def held(path, *a, **k):
+        if Path(path).name == "shot.png" and Path(path).parent == shots:
+            raise PermissionError(13, "Access is denied")
+        return real_unlink(path, *a, **k)
+    monkeypatch.setattr(vanilla.os, "rename", across_drives)
+    monkeypatch.setattr(vanilla.os, "unlink", held)
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", album=album, today=DAY)
+
+    assert done.pictures == [] and done.pictures_stayed == 1
+    # a copy was made, so it's this shot, not Windows refusing the folder
+    assert not done.pictures_blocked
+    # and the folder it made for nothing goes too
+    assert not album.exists()
+    moved = done.vault / home.relative_to(root) / "ReShade" / "Screenshots" / "shot.png"
+    assert moved.read_bytes() == b"shot"
+
+
+WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="what a real Windows drive does")
+
+
+@WINDOWS
+def test_screenshots_cross_to_a_pictures_on_another_drive(tmp_path):
+    # CI's tmp is on D: and Windows' own temp on C:, like a game on D: and
+    # Pictures on C:, the usual laptop with a second drive
+    import tempfile
+
+    other = Path(tempfile.mkdtemp())
+    if other.drive.lower() == tmp_path.drive.lower():
+        shutil.rmtree(other, ignore_errors=True)
+        pytest.skip("only one drive here")
+    try:
+        m, root, home = game(tmp_path)
+        (home / "ReShade" / "Screenshots").mkdir(parents=True)
+        (home / "ReShade" / "Screenshots" / "shot.png").write_bytes(b"across")
+        album = other / "Pictures" / "ArmyOfOne" / "Final Fantasy XIII-2"
+
+        done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", album=album, today=DAY)
+
+        assert done.ok and [p.read_bytes() for p in done.pictures] == [b"across"]
+        assert not (home / "ReShade").exists()
+    finally:
+        shutil.rmtree(other, ignore_errors=True)
+
+
+@WINDOWS
+def test_read_only_files_move_and_a_read_only_shot_is_never_doubled(tmp_path):
+    import stat
+    import tempfile
+
+    m, root, home = game(tmp_path)
+    (home / "d3d9.dll").write_bytes(b"read-only mod")
+    os.chmod(home / "d3d9.dll", stat.S_IREAD)
+    (home / "ReShade" / "Screenshots").mkdir(parents=True)
+    shot = home / "ReShade" / "Screenshots" / "shot.png"
+    shot.write_bytes(b"read-only shot")
+    os.chmod(shot, stat.S_IREAD)
+    other = Path(tempfile.mkdtemp())
+    try:
+        done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json",
+                                       album=other / "Pictures", today=DAY)
+
+        where = done.vault / home.relative_to(root)
+        assert (where / "d3d9.dll").read_bytes() == b"read-only mod"
+        # in Pictures or in the backup, never both and never neither
+        album = list((other / "Pictures").glob("*.png")) if (other / "Pictures").is_dir() else []
+        backed = list((where / "ReShade" / "Screenshots").glob("*.png")) \
+            if (where / "ReShade" / "Screenshots").is_dir() else []
+        assert len(album) + len(backed) == 1, (album, backed)
+        assert (album or backed)[0].read_bytes() == b"read-only shot"
+    finally:
+        for p in [*tmp_path.rglob("*"), *other.rglob("*")]:
+            try:
+                os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
+            except OSError:
+                pass
+        shutil.rmtree(other, ignore_errors=True)
+
+
+@WINDOWS
+def test_a_move_that_runs_past_max_path_never_loses_anything(tmp_path):
+    # the backup adds ArmyOfOne backup\\<date> to every path, and a mod folder
+    # already deep enough can end up past 260 characters once moved
+    m, root, home = game(tmp_path)
+    deep = home / "reshade-shaders"
+    folder = deep
+    while len(str(folder)) < 230:
+        folder = folder / "effects"
+    folder.mkdir(parents=True)
+    (folder / "deep.fx").write_bytes(b"deep")
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    # refused, and still all where it was, since a file moved past the limit
+    # is one the player couldn't get back out of the backup in Explorer
+    assert done.stuck and "too long" in done.stuck[0]
+    assert (folder / "deep.fx").read_bytes() == b"deep"
+
+
+@WINDOWS
+def test_a_library_with_odd_case_and_non_ascii_names(tmp_path):
+    # older Steam spells it SteamApps, and user names and library folders can
+    # be anything
+    base = tmp_path / "Jürgen ゲーム" / "SteamApps" / "Common"
+    m = load_manifest(REPO / "manifests" / "ffxiii2.json")
+    root = base / "FINAL FANTASY XIII-2"
+    home = (root / m.executable_relative_path).parent
+    home.mkdir(parents=True)
+    (root / m.executable_relative_path).write_bytes(fake_pe())
+    (home / "winmm.dll").write_bytes(b"audio fix")
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert done.ok and done.swept
+    assert (done.vault / home.relative_to(root) / "winmm.dll").read_bytes() == b"audio fix"
+
+
+def test_the_reasons_a_move_fails_are_ones_a_player_can_act_on():
+    target = Path("x")
+
+    def win(code):
+        e = OSError(0, "windows")
+        e.winerror = code
+        return e
+    assert "different drive" in vanilla._why(win(17), target)
+    assert "different drive" in vanilla._why(OSError(18, "Invalid cross-device link"), target)
+    for e in (win(32), win(5), PermissionError(13, "Access is denied")):
+        assert "using it" in vanilla._why(e, target)
+    for e in (win(206), win(3), OSError(36, "too long")):
+        assert "too long" in vanilla._why(e, target)
+
+
+def test_a_folder_whose_files_would_end_up_past_the_limit_stays_put(tmp_path, monkeypatch):
+    # the folder's own new path fits, but a file inside it wouldn't, and
+    # Explorer can't open or copy a file past 260 characters
+    m, root, home = game(tmp_path)
+    deep = home / "reshade-shaders" / "Shaders" / "a-long-way-down"
+    deep.mkdir(parents=True)
+    (deep / "effect.fx").write_bytes(b"deep")
+    (home / "d3d9.dll").write_bytes(b"shallow")
+    vault = root / vanilla.VAULT / DAY.isoformat()
+    monkeypatch.setattr(vanilla, "LONGEST",
+                        len(str(vault / (deep / "effect.fx").relative_to(root))))
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert done.stuck == ["reshade-shaders: the path would be too long for Windows, so it was "
+                          "left where it is"]
+    assert (deep / "effect.fx").read_bytes() == b"deep"
+    assert (done.vault / home.relative_to(root) / "d3d9.dll").read_bytes() == b"shallow"
+
+
+def test_windows_refusing_pictures_stops_at_the_first_shot(tmp_path, monkeypatch):
+    # Controlled folder access refuses an unsigned app, with a Defender alert
+    # each time it tries
+    m, root, home = game(tmp_path)
+    shots = home / "ReShade" / "Screenshots"
+    shots.mkdir(parents=True)
+    for name in ("a.png", "b.png", "c.png"):
+        (shots / name).write_bytes(name.encode())
+    album = tmp_path / "Pictures" / "ArmyOfOne" / "FINAL FANTASY XIII-2"
+    tries, real_rename, real_open = [], os.rename, open
+
+    def protected(path):
+        return album in Path(path).parents
+
+    def rename(src, dst, *a, **k):
+        if protected(dst):
+            tries.append(src)
+            raise PermissionError(13, "Access is denied", str(dst))
+        return real_rename(src, dst, *a, **k)
+
+    def opener(path, *a, **k):
+        if protected(path):
+            raise PermissionError(13, "Access is denied", str(path))
+        return real_open(path, *a, **k)
+    monkeypatch.setattr(vanilla.os, "rename", rename)
+    monkeypatch.setattr(vanilla, "open", opener, raising=False)
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", album=album, today=DAY)
+
+    assert len(tries) == 1
+    assert done.pictures_blocked and done.pictures_stayed == 3 and done.album is None
+    assert not album.exists()
+    kept = done.vault / home.relative_to(root) / "ReShade" / "Screenshots"
+    assert sorted(p.read_bytes() for p in kept.iterdir()) == [b"a.png", b"b.png", b"c.png"]
+
+
+def test_a_shot_another_program_has_open_isnt_blamed_on_windows_security(tmp_path, monkeypatch):
+    m, root, home = game(tmp_path)
+    shots = home / "ReShade" / "Screenshots"
+    shots.mkdir(parents=True)
+    for name in ("a.png", "b.png", "c.png"):
+        (shots / name).write_bytes(name.encode())
+    album = tmp_path / "Pictures"
+    real = vanilla._carry
+
+    def carry(picture, target):
+        if picture.name == "a.png":
+            raise PermissionError(32, "being used by another process")
+        return real(picture, target)
+    monkeypatch.setattr(vanilla, "_carry", carry)
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", album=album, today=DAY)
+
+    assert not done.pictures_blocked and done.pictures_stayed == 1
+    assert sorted(p.name for p in album.iterdir()) == ["b.png", "c.png"]
+    kept = done.vault / home.relative_to(root) / "ReShade" / "Screenshots"
+    assert [p.name for p in kept.iterdir()] == ["a.png"]
+
+
+def test_a_copy_to_another_drive_is_on_disk_before_the_shot_goes(tmp_path, monkeypatch):
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"x" * 3000)
+    os.utime(shot, (1_700_000_000, 1_700_000_000))
+    target = tmp_path / "Pictures" / "shot.png"
+    target.parent.mkdir()
+    real_fsync, real_unlink, order = os.fsync, os.unlink, []
+    monkeypatch.setattr(vanilla.os, "rename",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError(18, "cross-device")))
+    monkeypatch.setattr(vanilla.os, "fsync", lambda fd: (order.append("fsync"), real_fsync(fd)))
+    monkeypatch.setattr(vanilla.os, "unlink",
+                        lambda p, *a, **k: (order.append("unlink"), real_unlink(p, *a, **k)))
+
+    vanilla._carry(shot, target)
+
+    assert order[:2] == ["fsync", "unlink"] and not shot.exists()
+    assert target.read_bytes() == b"x" * 3000
+    assert int(target.stat().st_mtime) == 1_700_000_000
+
+
+def test_a_copy_never_takes_back_a_file_it_didnt_make(tmp_path, monkeypatch):
+    # the name was free a moment ago, and something put a file there since
+    shot, target = tmp_path / "shot.png", tmp_path / "taken.png"
+    shot.write_bytes(b"mine")
+    target.write_bytes(b"someone else's")
+    monkeypatch.setattr(vanilla.os, "rename",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError(18, "cross-device")))
+
+    with pytest.raises(FileExistsError):
+        vanilla._carry(shot, target)
+    assert target.read_bytes() == b"someone else's" and shot.read_bytes() == b"mine"
+
+
+def test_a_backup_folder_that_cant_be_made_moves_nothing_and_says_so_once(tmp_path, monkeypatch):
+    m, root, home = game(tmp_path)
+    (home / "d3d9.dll").write_bytes(b"mod")
+    (home / "winmm.dll").write_bytes(b"mod")
+    real = Path.mkdir
+
+    def mkdir(self, *a, **k):
+        if vanilla.VAULT in self.parts:
+            raise PermissionError(13, "Access is denied")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert len(done.stuck) == 1 and "nothing was moved" in done.stuck[0]
+    assert done.moved == [] and (home / "d3d9.dll").exists() and (home / "winmm.dll").exists()
+
+
+def test_a_pictures_folder_that_cant_be_made_is_the_same_refusal(tmp_path, monkeypatch):
+    m, root, home = game(tmp_path)
+    (home / "shot.png").write_bytes(b"pic")
+    album = tmp_path / "Pictures" / "ArmyOfOne"
+    real = Path.mkdir
+
+    def mkdir(self, *a, **k):
+        if self == album:
+            raise PermissionError(13, "Access is denied", str(self))
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", album=album, today=DAY)
+
+    assert done.pictures_blocked and done.pictures_stayed == 1
+    assert (done.vault / home.relative_to(root) / "shot.png").read_bytes() == b"pic"
+
+
+def test_no_pictures_folder_from_windows_is_never_guessed_at(monkeypatch):
+    # with OneDrive backing Pictures up, ~\Pictures can be a folder the
+    # player's own Pictures doesn't even show
+    import patcher.download_watch as dw
+
+    m = load_manifest(REPO / "manifests" / "ffxiii3.json")
+    monkeypatch.setattr(dw, "known_folder", lambda *a, **k: None)
+    monkeypatch.setattr(vanilla.sys, "platform", "win32")
+    assert vanilla.album_for(m) is None
+
+    monkeypatch.setattr(dw, "known_folder",
+                        lambda *a, **k: Path("C:/Users/cody/OneDrive/Pictures"))
+    album = vanilla.album_for(m)
+    assert album.parent == Path("C:/Users/cody/OneDrive/Pictures/ArmyOfOne")
+    assert ":" not in album.name
+
+
+def test_screenshots_with_nowhere_to_go_are_counted_as_kept_in_the_backup(tmp_path):
+    m, root, home = game(tmp_path)
+    (home / "shot.png").write_bytes(b"pic")
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY,
+                                   album_missing=True)
+
+    assert done.pictures_stayed == 1 and not done.pictures_blocked
+    assert (done.vault / home.relative_to(root) / "shot.png").read_bytes() == b"pic"
+
+
+def test_lightnings_screenshots_beside_its_exe_are_picked_out_by_name(tmp_path):
+    m, root, home = game(tmp_path, "ffxiii3")
+    (home / "LRFF13 2026-12-10 21-04-33.png").write_bytes(b"reshade's")
+    (home / "cover.png").write_bytes(b"somebody's")
+    album = tmp_path / "Pictures"
+
+    assert [p.name for p in vanilla.screenshots(root, m)] == ["LRFF13 2026-12-10 21-04-33.png"]
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", album=album, today=DAY)
+
+    assert [p.read_bytes() for p in album.iterdir()] == [b"reshade's"]
+    # a picture that isn't a screenshot isn't a mod either, so it stays
+    assert (home / "cover.png").read_bytes() == b"somebody's"
+
+
+def test_a_lightning_screenshot_pictures_wont_take_goes_to_the_backup(tmp_path, monkeypatch):
+    m, root, home = game(tmp_path, "ffxiii3")
+    (home / "LRFF13 2026-12-10 21-04-33.png").write_bytes(b"reshade's")
+    monkeypatch.setattr(vanilla, "_carry",
+                        lambda *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied")))
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json",
+                                   album=tmp_path / "Pictures", today=DAY)
+
+    assert done.pictures_stayed == 1 and not done.pictures_blocked
+    assert (done.vault / "LRFF13 2026-12-10 21-04-33.png").read_bytes() == b"reshade's"
+
+
+def test_the_backups_note_is_there_before_anything_moves_in(tmp_path, monkeypatch):
+    # so a run cut off partway still leaves a folder that says what it is
+    m, root, home = game(tmp_path)
+    (home / "d3d9.dll").write_bytes(b"mod")
+    real, seen = vanilla._move, []
+
+    def move(entry, target):
+        seen.append(sorted(p.name for p in (root / vanilla.VAULT / DAY.isoformat()).iterdir()))
+        return real(entry, target)
+    monkeypatch.setattr(vanilla, "_move", move)
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert seen and "ArmyOfOne README.txt" in seen[0]
+    note = (done.vault / "ArmyOfOne README.txt").read_text(encoding="utf-8")
+    assert str(Path(done.moved[0])) in note
+
+
+def test_a_backup_nothing_made_it_into_is_taken_back(tmp_path, monkeypatch):
+    m, root, home = game(tmp_path)
+    (home / "d3d9.dll").write_bytes(b"held open")
+    (home / "mods" / "deep").mkdir(parents=True)
+    (home / "mods" / "deep" / "x.ini").write_bytes(b"held too")
+
+    def held(entry, target):
+        raise PermissionError(13, "Access is denied")
+    monkeypatch.setattr(vanilla, "_move", held)
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert done.vault is None and len(done.stuck) == 2
+    assert not (root / vanilla.VAULT).exists()
+    assert (home / "d3d9.dll").read_bytes() == b"held open"
+
+
+def test_armyofone_unzipped_beside_the_exe_never_moves_itself(tmp_path, monkeypatch):
+    m, root, home = game(tmp_path)
+    ours = home / "tools" / "ArmyOfOne"
+    ours.mkdir(parents=True)
+    (ours / "ArmyOfOne.exe").write_bytes(b"MZ")
+    (home / "Its Own Folder").mkdir()
+    (home / "Its Own Folder" / "ArmyOfOne.exe").write_bytes(b"MZ")
+    (home / "d3d9.dll").write_bytes(b"mod")
+    monkeypatch.setattr(vanilla.sys, "frozen", True, raising=False)
+
+    loose = home / "ArmyOfOne.exe"
+    loose.write_bytes(b"MZ")
+    for name in ("_internal", "runs"):
+        (home / name).mkdir()
+    for name in ("portable.txt", "nexus_config.json", "patcher.log"):
+        (home / name).write_bytes(b"ours")
+    (home / "winmm.dll").write_bytes(b"theirs")
+
+    for exe in (ours / "ArmyOfOne.exe", home / "Its Own Folder" / "ArmyOfOne.exe", loose):
+        monkeypatch.setattr(vanilla.sys, "executable", str(exe))
+        names = [p.name for p in vanilla.leftovers(root, m)]
+        assert "d3d9.dll" in names
+        # the folder it's in, or one that holds that folder
+        assert exe.relative_to(home).parts[0] not in names
+    # and unzipped loose beside the game's exe, its own files and nothing else
+    assert names == ["Its Own Folder", "d3d9.dll", "tools", "winmm.dll"]

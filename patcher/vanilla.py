@@ -9,8 +9,12 @@ and its loaders pick mods up from. A mod packed into the archives by hand
 can't be told apart from the game, so that's Steam's Verify.
 """
 
+import errno
 import os
 import shutil
+import stat
+import sys
+import time
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -51,6 +55,9 @@ They don't do anything sitting in here, since the game only loads mods from
 next to its exe. If you want one back, just move it back to the spot listed
 below and it'll work like before.
 
+This folder is inside the game's folder, so if you ever uninstall or delete
+the game, copy it somewhere else first or it goes with the game.
+
 {listed}
 """
 
@@ -66,6 +73,10 @@ class Vanilla:
     swept: bool = False
     # why the sweep was held back on a folder that doesn't look like the game's own
     unsure: str = ""
+    # screenshots that couldn't get into Pictures, so went with the backup, and
+    # whether that was Windows refusing the folder, Controlled folder access mostly
+    pictures_stayed: int = 0
+    pictures_blocked: bool = False
 
     @property
     def ok(self) -> bool:
@@ -83,11 +94,19 @@ class Vanilla:
         return [r for r in self.reverted if r.ok and not (r.patch_id == HD_PATCH and not r.paths)]
 
 
-def album_for(manifest) -> Path:
-    """Pictures\\ArmyOfOne\\<game>, wherever Windows has Pictures now"""
-    from patcher.download_watch import known_folder
+def album_for(manifest) -> Path | None:
+    """
+    Pictures\\ArmyOfOne\\<game>, wherever Windows has Pictures now. None when
+    Windows can't say: with OneDrive's backup on, ~\\Pictures can be a folder
+    the player's Pictures doesn't even show, so it's never guessed at there
+    """
+    from patcher.download_watch import KF_FLAG_CREATE, known_folder
 
-    base = known_folder("{33E28130-4E1E-4676-835A-98395C3BC3BB}") or Path.home() / "Pictures"
+    base = known_folder("{33E28130-4E1E-4676-835A-98395C3BC3BB}", KF_FLAG_CREATE)
+    if base is None:
+        if sys.platform == "win32":
+            return None
+        base = Path.home() / "Pictures"
     # Lightning Returns: Final Fantasy XIII has a colon, which no folder can
     name = "".join(c for c in manifest.display_name if c not in '<>:"/\\|?*').strip()
     return base / "ArmyOfOne" / name
@@ -97,9 +116,30 @@ def exe_dir(install_dir: Path, manifest) -> Path:
     return (Path(install_dir) / manifest.executable_relative_path).parent
 
 
+# what ArmyOfOne keeps beside its own exe, in portable mode or not
+OURS = {"_internal", "portable.txt", "nexus_config.json", "install_paths.json", "patcher.log",
+        "patcher.log.1", "patcher.log.2", "runs", "deps", "downloads", "webview2"}
+
+
+def _holds_us(entry: Path) -> bool:
+    """ArmyOfOne itself unzipped beside the game's exe, which it can't move out from under itself"""
+    if not getattr(sys, "frozen", False):
+        return False
+    try:
+        here, there = Path(sys.executable).resolve().parent, entry.resolve()
+    except OSError:
+        return True
+    # "Extract here" straight into bin puts its own files loose beside the game's
+    if there.parent == here and entry.name.lower() in OURS:
+        return True
+    return here == there or there in here.parents
+
+
 def _stays(entry: Path, game_id: str, top: bool) -> bool:
     name = entry.name.lower()
     if name in SHIPPED.get(game_id, ()) or name.startswith(".") or entry.name == VAULT:
+        return True
+    if _holds_us(entry):
         return True
     # the exe and any copy of it, untouched.exe or a .Backup an old tool left:
     # inert, and the only clean copy if something ever goes wrong with the real one
@@ -114,10 +154,15 @@ def _stays(entry: Path, game_id: str, top: bool) -> bool:
     return entry.suffix.lower() not in (TOP_FILES if top else MODDY | PICTURES)
 
 
+def _top(install_dir: Path, manifest) -> bool:
+    """the exe sitting in the game's top folder, Lightning's way"""
+    return exe_dir(install_dir, manifest).resolve() == Path(install_dir).resolve()
+
+
 def leftovers(install_dir: Path, manifest) -> list:
     """what's beside the exe that a Steam install doesn't have, top level only"""
     home = exe_dir(install_dir, manifest)
-    top = home.resolve() == Path(install_dir).resolve()
+    top = _top(install_dir, manifest)
     try:
         return sorted(e for e in home.iterdir() if not _stays(e, manifest.game_id, top))
     except OSError:
@@ -167,6 +212,16 @@ def screenshots(install_dir: Path, manifest) -> list:
             if p.suffix.lower() in PICTURES and "screenshots" in parts and "textures" not in parts \
                     and not _linked(p) and p.is_file():
                 found.append(p)
+    # Lightning's exe is in its top folder, where nothing but mod files gets
+    # swept, so ReShade's shots beside it are picked out by the name ReShade
+    # gives them, the exe's own followed by the date
+    if _top(install_dir, manifest):
+        stem = Path(manifest.executable_relative_path).stem.lower() + " "
+        try:
+            found += [p for p in home.iterdir() if p.suffix.lower() in PICTURES
+                      and p.name.lower().startswith(stem) and not _linked(p) and p.is_file()]
+        except OSError:
+            pass
     return sorted(found)
 
 
@@ -226,7 +281,7 @@ def _drop_if_empty(folder: Path) -> None:
 def _not_the_games_folder(install_dir: Path, manifest) -> str:
     """
     a reason not to sweep, when the exe's folder might be holding more than the
-    game. Steam always gives a game its own steamapps\common\<game> folder, so
+    game. Steam always gives a game its own steamapps\\common\\<game> folder, so
     anything else is a copy somebody put somewhere by hand, and Lightning's exe
     sitting in its top folder could have another program's files beside it
     """
@@ -260,15 +315,180 @@ def _free_name(folder: Path, name: str) -> Path:
     return target
 
 
+def _why(e: OSError, target: Path) -> str:
+    """what a failed move comes down to, in words a player can act on"""
+    code = getattr(e, "winerror", None)
+    if code == 17 or e.errno == errno.EXDEV:
+        return "it's on a different drive from the game's folder, so it was left where it is"
+    if code in (5, 32, 33) or isinstance(e, PermissionError):
+        return "something's using it right now. Close whatever has it open, then run Back to vanilla again"
+    if code in (3, 206) or e.errno == errno.ENAMETOOLONG:
+        return "the path would be too long for Windows, so it was left where it is"
+    return e.strerror or str(e)
+
+
+# Windows' 260 character limit with its terminating null, which a home PC
+# without LongPathsEnabled still holds every path to
+LONGEST = 259
+
+
+def _move(entry: Path, target: Path) -> None:
+    """
+    a rename, never a copy: the backup's on the game's own drive. Retried like
+    every other rename in here, since antivirus looking at a dll Revert just
+    wrote holds it for a moment
+    """
+    from patcher.fileops import RENAME_WAITS
+
+    # a folder's rename goes through whatever's inside it, and a file that ends
+    # up past the limit is one Explorer can't open, copy out or delete
+    deepest = len(str(entry))
+    if entry.is_dir() and not _linked(entry):
+        deepest = max((len(str(p)) for p in _walk(entry)), default=deepest)
+    if len(str(target)) + deepest - len(str(entry)) >= LONGEST:
+        raise OSError(errno.ENAMETOOLONG, "the path is too long", str(target))
+    for wait in RENAME_WAITS:
+        try:
+            os.replace(entry, target)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    os.replace(entry, target)
+
+
+def _other_drive(e: OSError) -> bool:
+    return getattr(e, "winerror", None) == 17 or e.errno == errno.EXDEV
+
+
+def _carry(picture: Path, target: Path) -> None:
+    """
+    a rename when Pictures is on the game's drive. Otherwise a copy, flushed to
+    disk before the original goes: a laptop dying between the two can't then
+    leave a delete that stuck and a copy that never got written
+    """
+    try:
+        os.rename(picture, target)
+        return
+    except OSError as e:
+        if not _other_drive(e):
+            raise
+    st = picture.stat()
+    with open(picture, "rb") as src:
+        # "x", so the only file it ever takes back below is the one it made
+        out = open(target, "xb")
+        try:
+            with out:
+                shutil.copyfileobj(src, out, 1 << 20)
+                out.flush()
+                os.fsync(out.fileno())
+            # the date it was taken is what sorts it in Pictures
+            os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
+            # a read-only shot, or Defender, can stop this once the copy's made
+            os.unlink(picture)
+        except BaseException:
+            try:
+                os.unlink(target)
+            except OSError:
+                pass
+            raise
+
+
+def _refuses(album: Path) -> bool:
+    """
+    whether it's the folder saying no rather than the one shot. A shot another
+    program has open fails the same way, and it isn't Controlled folder access
+    """
+    probe = _free_name(album, "ArmyOfOne check.tmp")
+    try:
+        with open(probe, "x"):
+            pass
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    try:
+        os.unlink(probe)
+    except OSError:
+        pass
+    return False
+
+
+def _to_album(pictures: list, album: Path, done: Vanilla) -> list:
+    """
+    the screenshots into Pictures, answering the ones that didn't make it.
+    Stops at the first refusal of the folder itself: that's Controlled folder
+    access keeping an unsigned app out, and trying the rest only puts up a
+    Defender alert for every one
+    """
+    left = []
+    made = [f for f in (album, album.parent) if not f.exists()]
+    try:
+        album.mkdir(parents=True)
+    except FileExistsError:
+        pass
+    except OSError as e:
+        done.pictures_blocked = isinstance(e, PermissionError)
+        left = list(pictures)
+        pictures = []
+    for n, picture in enumerate(pictures):
+        mode = None
+        try:
+            target = _free_name(album, picture.name)
+            # a read-only shot would copy and then refuse the delete
+            try:
+                mode = picture.stat().st_mode
+                os.chmod(picture, mode | stat.S_IWRITE)
+            except OSError:
+                pass
+            _carry(picture, target)
+            done.pictures.append(target)
+        except OSError as e:
+            if mode is not None:
+                try:
+                    os.chmod(picture, mode)
+                except OSError:
+                    pass
+            left.append(picture)
+            # trying the rest against a folder that says no is only more alerts
+            if isinstance(e, PermissionError) and _refuses(album):
+                done.pictures_blocked = True
+                left += pictures[n + 1:]
+                break
+    # the folders made for nothing go again, ArmyOfOne's too if it was new
+    for folder in made if not done.pictures else ():
+        try:
+            folder.rmdir()
+        except OSError:
+            break
+    return left
+
+
+def _empty_out(vault: Path) -> None:
+    """a backup nothing made it into, folders and all, taken back"""
+    for path in sorted((p for p in _walk(vault)), key=lambda p: len(p.parts), reverse=True):
+        try:
+            path.rmdir()
+        except OSError:
+            return
+    # and ArmyOfOne backup with it, when this was going to be its first
+    for folder in (vault, vault.parent):
+        try:
+            folder.rmdir()
+        except OSError:
+            return
+
+
 def back_to_vanilla(install_dir: Path, manifest, state_path: Path, album: Path | None = None,
-                    on_line=None, today: date | None = None) -> Vanilla:
+                    on_line=None, today: date | None = None,
+                    album_missing: bool = False) -> Vanilla:
     """
     Revert first, then the sweep. A revert that couldn't finish stops it there:
     a file of ours still on disk would land in the backup folder looking like
     somebody else's mod, and the record still saying it's in would lie about it.
 
     `album` is where pictures go, the user's Pictures folder when they said
-    keep them. None puts them in the backup folder with the rest.
+    keep them. None puts them in the backup folder with the rest, and
+    `album_missing` says that's because Windows couldn't say where Pictures is.
     """
     from patcher.revert import revert_all
 
@@ -287,28 +507,40 @@ def back_to_vanilla(install_dir: Path, manifest, state_path: Path, album: Path |
         return done
     for entry in leftovers(install_dir, manifest):
         _drop_if_empty(entry)
-    going = leftovers(install_dir, manifest)
     done.swept = True
+    shots = screenshots(install_dir, manifest) if album is not None or album_missing else []
+    left = _to_album(shots, album, done) if album is not None and shots else list(shots)
+    done.pictures_stayed = len(left)
+    if done.pictures:
+        done.album = album
+    home = exe_dir(install_dir, manifest)
+    # a shot beside Lightning's exe isn't swept on its own, so one Pictures
+    # wouldn't take goes to the backup with the rest, like every other
+    going = leftovers(install_dir, manifest)
+    going += [p for p in left if p.parent == home and p not in going]
     if not going:
         return done
 
-    if album is not None:
-        for picture in screenshots(install_dir, manifest):
-            try:
-                album.mkdir(parents=True, exist_ok=True)
-                target = _free_name(album, picture.name)
-                # Pictures is usually on C: and the game often isn't, so
-                # shutil's copy then delete rather than a rename
-                shutil.move(picture, target)
-                done.pictures.append(target)
-            except OSError:
-                # one that won't move goes to the backup folder with its folder
-                pass
-        if done.pictures:
-            done.album = album
-
     stamp = (today or date.today()).isoformat()
     vault = _fresh(install_dir / VAULT, stamp)
+    try:
+        vault.mkdir(parents=True)
+    except OSError as e:
+        # nowhere to put anything, so it all stays, and says why once rather than per file
+        done.stuck.append(f"{VAULT}: couldn't be made in the game's folder ({e.strerror or e}), "
+                          "so nothing was moved")
+        return done
+    note = None
+    try:
+        # first, so a run cut off partway still says what this folder is. Its
+        # own name, and "x" so it can only ever make a new file: a mod's
+        # README.txt from beside Lightning's exe can be in here
+        note = _free_name(vault, "ArmyOfOne README.txt")
+        with open(note, "x", encoding="utf-8") as out:
+            out.write(README.format(listed="\n".join(
+                f"  {p.relative_to(install_dir)}" for p in going)))
+    except OSError:
+        note = None
     for entry in going:
         if not os.path.lexists(entry):
             continue
@@ -321,22 +553,27 @@ def back_to_vanilla(install_dir: Path, manifest, state_path: Path, album: Path |
             continue
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            # same folder tree, same drive, so this is a rename and never a copy
-            os.replace(entry, target)
+            _move(entry, target)
         except OSError as e:
-            done.stuck.append(f"{entry.name}: {e.strerror or e}")
+            done.stuck.append(f"{entry.name}: {_why(e, target)}")
             continue
         done.moved.append(str(relative))
         say(f"[vanilla] moved {relative}")
 
-    if done.moved:
-        done.vault = vault
-        listed = "\n".join(f"  {name}" for name in done.moved)
+    if not done.moved:
+        if note is not None:
+            try:
+                note.unlink()
+            except OSError:
+                pass
+        _empty_out(vault)
+        return done
+    done.vault = vault
+    if note is not None:
+        # ours from a moment ago, now saying only what really went in
         try:
-            # its own name, and "x" so it can only ever make a new file: a mod's
-            # README.txt from beside Lightning's exe can be in here already
-            with open(_free_name(vault, "ArmyOfOne README.txt"), "x", encoding="utf-8") as note:
-                note.write(README.format(listed=listed))
+            note.write_text(README.format(listed="\n".join(f"  {name}" for name in done.moved)),
+                            encoding="utf-8")
         except OSError:
             pass
     return done
