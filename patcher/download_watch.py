@@ -67,7 +67,12 @@ def downloads_folder() -> Path:
     return Path.home() / "Downloads"
 
 
-def known_folder(guid: str) -> Path | None:
+# made if it isn't there yet: OneDrive moving Pictures can leave the new one
+# unmade, and asking without it fails rather than say where it'll be
+KF_FLAG_CREATE = 0x8000
+
+
+def known_folder(guid: str, flags: int = 0) -> Path | None:
     """one of Windows' known folders by its FOLDERID, wherever it's been moved to"""
     import sys
 
@@ -78,10 +83,14 @@ def known_folder(guid: str) -> Path | None:
         import ctypes.wintypes
 
         buf = ctypes.c_wchar_p()
-        if ctypes.windll.shell32.SHGetKnownFolderPath(
-            ctypes.byref(_guid_to_struct(guid)), 0, None, ctypes.byref(buf)
-        ) == 0:
-            return Path(buf.value)
+        try:
+            if ctypes.windll.shell32.SHGetKnownFolderPath(
+                ctypes.byref(_guid_to_struct(guid)), flags, None, ctypes.byref(buf)
+            ) == 0:
+                return Path(buf.value)
+        finally:
+            # Windows allocated it, and wants it back even when the call failed
+            ctypes.windll.ole32.CoTaskMemFree(buf)
     except Exception:
         pass
     return None
