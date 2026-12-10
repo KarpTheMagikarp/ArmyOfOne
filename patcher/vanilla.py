@@ -563,6 +563,8 @@ def back_to_vanilla(install_dir: Path, manifest, state_path: Path, album: Path |
         done.moved.append(str(relative))
         say(f"[vanilla] moved {relative}")
 
+    # only the ones that really made it in, a shot that got stuck is in done.stuck
+    done.pictures_stayed = sum(not os.path.lexists(p) for p in left)
     if not done.moved:
         if note is not None:
             try:
