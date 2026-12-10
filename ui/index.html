@@ -5425,6 +5425,13 @@ function drawerTabs(activeId){
     b.classList.toggle("now", id === activeId);
     // mouse only, like everything else in here
     b.tabIndex = -1;
+    // says what its corner tab says, or the help bar keeps whatever the
+    // corner tab that opened the drawer said
+    b.addEventListener("mouseenter", () => {
+      const corner = document.getElementById(id + "Tab");
+      say(corner && corner._hint ? corner._hint() : "");
+    });
+    b.addEventListener("mouseleave", () => say(idleHint()));
     b.addEventListener("click", () => {
       if (id === activeId) return;
       const corner = document.getElementById(id + "Tab");
@@ -5483,8 +5490,8 @@ function toolTab(id, label, slot, hint, onClick){
   b.addEventListener("click", onClick);
   // same contract the patch rows use, so the help bar explains this one too.
   // A function when the answer depends on which game is up
-  ["mouseenter", "focus"].forEach(ev => b.addEventListener(ev,
-    () => say(typeof hint === "function" ? hint() : hint)));
+  b._hint = () => typeof hint === "function" ? hint() : hint;
+  ["mouseenter", "focus"].forEach(ev => b.addEventListener(ev, () => say(b._hint())));
   b.addEventListener("mouseleave", () => say(idleHint()));
   const bar = toolBar();
   bar.insertBefore(b, [...bar.children].find(el => +el.dataset.slot > slot) || null);
@@ -7839,7 +7846,7 @@ const More = (() => {
 
   function build(){
     tab = toolTab("moTab", "More", 2,
-      "Put the game back to how it was before any mods.", toggle);
+      "Extra tools for this game, like putting it back to vanilla.", toggle);
     panel = document.createElement("div");
     panel.id = "mo";
     panel.innerHTML = `
@@ -7848,7 +7855,7 @@ const More = (() => {
         <div class="grp">This game</div>
         <div class="act">
           <div class="n"><b>Back to vanilla</b>
-            <span>Takes off everything ArmyOfOne put in, and any other mods sitting next to the game's exe get moved to a backup folder instead of deleted, so you can grab them back later. Mods you packed into the game's files by hand aren't touched, Verify in Steam is what undoes those.</span></div>
+            <span>Should take off everything ArmyOfOne put in, and of course every other mod that's next to the game's exe will get moved to a backup folder rather than being deleted, so you could grab them if you'd like or purge them easily. Mods placed by hand into the game's files are unfortunately untouched for now, but a verify in Steam should get rid of them.</span></div>
           <button id="moVanilla">Back to vanilla</button>
         </div>
         <div id="moAsk" hidden>
