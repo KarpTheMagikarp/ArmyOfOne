@@ -1043,3 +1043,29 @@ def test_the_window_stays_open_while_back_to_vanilla_is_moving_files(shell):
     # pywebview hands the closing hook nothing on some versions and the window on others
     assert api._may_close() is False and api._may_close(object()) is False
     assert heard[0] == {"type": "vanilla", "stage": "holding", "gameId": "ff13"}
+
+
+def test_a_remove_or_a_launcher_settle_that_lands_mid_run_leaves_it_alone(shell):
+    # both check before a slow look at running processes, which a run can start during
+    api = shell.Api()
+    api._emit = lambda event: None
+    touched = []
+    api._patcher = lambda: type("P", (), {
+        "remove_addon": staticmethod(lambda *a: touched.append("remove")),
+        "follow_launcher": staticmethod(lambda *a: touched.append("follow")),
+        "settle_novafix": staticmethod(lambda *a: touched.append("settle"))})()
+
+    def running(game):
+        api._vanilla_game = "ff13"
+        return ""
+    api._running = running
+
+    assert "vanilla" in api.remove_addon("ff13", "Some Mod", "loader")["error"]
+    api._silence_launcher("ff13")
+    assert touched == [] and api._side_writes == 0
+
+
+def test_back_to_vanilla_says_what_its_waiting_on(shell):
+    api = shell.Api()
+    api._side_writes = 1
+    assert "writing to the game's folder" in api.back_to_vanilla("ff13", True)["error"]

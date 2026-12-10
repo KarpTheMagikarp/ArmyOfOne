@@ -2094,10 +2094,14 @@ class Api:
                                  "it has finished."}
             # a drop still going in puts loose files beside the exe while the
             # sweep moves them, and records itself as in with its files backed up
-            if self._unpacking or self._installing_mod or self._side_writes:
+            if self._unpacking or self._installing_mod:
                 return {"ok": False, "started": False,
                         "error": "a mod's still going in from the Mods tab. Try again once "
                                  "it's done."}
+            if self._side_writes:
+                return {"ok": False, "started": False,
+                        "error": "something's still writing to the game's folder. Try again in "
+                                 "a moment."}
             if self._restoring_hd:
                 return {"ok": False, "started": False,
                         "error": "the HD Project is still coming off from the Mods tab. Try "
@@ -2388,8 +2392,12 @@ class Api:
             return {"ok": False, "error": "Apply or a sign-in is going, so take it off once "
                                           "that's done."}
         try:
-            return self._patcher().remove_addon(str(ui_game_id), str(mod_name),
-                                                str(kind) if kind else None)
+            # _running above is slow, so a run can have started since the check up top
+            with self._beside_exe(ui_game_id) as refusal:
+                if refusal:
+                    return {"ok": False, "error": refusal}
+                return self._patcher().remove_addon(str(ui_game_id), str(mod_name),
+                                                    str(kind) if kind else None)
         except Exception as e:
             if self._log:
                 self._log.exception("removing a mod failed")
@@ -2789,8 +2797,11 @@ class Api:
         the log and the game still starts.
         """
         try:
-            self._patcher().follow_launcher(game_id)
-            self._patcher().settle_novafix(game_id)
+            # NovaFix.ini sits beside the exe, so not under a sweep
+            with self._beside_exe(game_id) as refusal:
+                if not refusal:
+                    self._patcher().follow_launcher(game_id)
+                    self._patcher().settle_novafix(game_id)
         except Exception:
             if self._log:
                 self._log.exception("couldn't settle the launcher for %s", game_id)
