@@ -11,9 +11,11 @@
 # assets/manifest.json is GENERATED. run tools/build_ui_manifest.py first or
 # the bundle ships whatever stale copy was lying around.
 
+import ast
 import re
+from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_all
 from PyInstaller.utils.win32.versioninfo import (
     FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo,
     VarStruct, VSVersionInfo,
@@ -70,8 +72,18 @@ hiddenimports = [
 
 # HD Models Plus's mesh edits live in modules wrb._loaded() imports by name,
 # so the analyser can't follow them. Without these the exe refuses every
-# recipe with "a mesh edit this can't do yet"
-hiddenimports += collect_submodules("patcher.mods.hdmodels")
+# recipe with "a mesh edit this can't do yet". Read off wrb's own list rather
+# than collect_submodules, which can't see the repo while the spec runs and
+# quietly finds nothing
+def _mesh_modules():
+    wrb = Path(SPECPATH) / "patcher" / "mods" / "hdmodels" / "wrb.py"
+    for node in ast.parse(wrb.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "MODULES" for t in node.targets):
+            return [f"patcher.mods.hdmodels.{name}" for name in ast.literal_eval(node.value)]
+    raise SystemExit("wrb.py has no MODULES list for the spec to bundle")
+
+
+hiddenimports += _mesh_modules()
 
 # pywebview on windows hosts WebView2 through a WinForms control via pythonnet.
 # that whole chain is loaded through clr at runtime, so it has to be collected
