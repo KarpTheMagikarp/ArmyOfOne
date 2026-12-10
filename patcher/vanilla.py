@@ -62,6 +62,13 @@ the game, copy it somewhere else first or it goes with the game.
 """
 
 
+CUT_OFF = """Back to vanilla got cut off while it was moving these, so anything listed
+below that isn't in here is still in your game folder. Running it again
+finishes the job.
+
+"""
+
+
 @dataclass
 class Vanilla:
     reverted: list = field(default_factory=list)
@@ -332,6 +339,11 @@ def _why(e: OSError, target: Path) -> str:
 LONGEST = 259
 
 
+def _wlen(path) -> int:
+    """the length Windows counts, in UTF-16 units: an emoji is two of them"""
+    return len(str(path).encode("utf-16-le")) // 2
+
+
 def _move(entry: Path, target: Path) -> None:
     """
     a rename, never a copy: the backup's on the game's own drive. Retried like
@@ -342,10 +354,10 @@ def _move(entry: Path, target: Path) -> None:
 
     # a folder's rename goes through whatever's inside it, and a file that ends
     # up past the limit is one Explorer can't open, copy out or delete
-    deepest = len(str(entry))
+    deepest = _wlen(entry)
     if entry.is_dir() and not _linked(entry):
-        deepest = max((len(str(p)) for p in _walk(entry)), default=deepest)
-    if len(str(target)) + deepest - len(str(entry)) >= LONGEST:
+        deepest = max((_wlen(p) for p in _walk(entry)), default=deepest)
+    if _wlen(target) + deepest - _wlen(entry) >= LONGEST:
         raise OSError(errno.ENAMETOOLONG, "the path is too long", str(target))
     for wait in RENAME_WAITS:
         try:
@@ -373,24 +385,31 @@ def _carry(picture: Path, target: Path) -> None:
         if not _other_drive(e):
             raise
     st = picture.stat()
-    made = False
+    # under a name that says it isn't done, so a power cut mid copy leaves a
+    # .part beside the album instead of a broken picture in it
+    part = _free_name(target.parent, target.name + ".part")
+    made = None
     try:
         with open(picture, "rb") as src:
             # "x", so the only file it ever takes back below is the one it made
-            with open(target, "xb") as out:
-                made = True
+            with open(part, "xb") as out:
+                made = part
                 shutil.copyfileobj(src, out, 1 << 20)
                 out.flush()
                 os.fsync(out.fileno())
         # the date it was taken is what sorts it in Pictures
-        os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.utime(part, ns=(st.st_atime_ns, st.st_mtime_ns))
+        if os.path.lexists(target):
+            raise FileExistsError(errno.EEXIST, "already there", str(target))
+        os.rename(part, target)
+        made = target
         # out here, since Windows won't delete a file that's still open. A
         # read-only shot, or Defender, can stop it once the copy's made
         os.unlink(picture)
     except BaseException:
-        if made:
+        if made is not None:
             try:
-                os.unlink(target)
+                os.unlink(made)
             except OSError:
                 pass
         raise
@@ -540,7 +559,9 @@ def back_to_vanilla(install_dir: Path, manifest, state_path: Path, album: Path |
         # README.txt from beside Lightning's exe can be in here
         note = _free_name(vault, "ArmyOfOne README.txt")
         with open(note, "x", encoding="utf-8") as out:
-            out.write(README.format(listed="\n".join(
+            # rewritten with only what made it in at the end, so this line
+            # only survives a run that got cut off
+            out.write(CUT_OFF + README.format(listed="\n".join(
                 f"  {p.relative_to(install_dir)}" for p in going)))
     except OSError:
         note = None

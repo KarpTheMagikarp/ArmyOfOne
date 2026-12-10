@@ -739,6 +739,17 @@ def test_a_shot_another_program_has_open_isnt_blamed_on_windows_security(tmp_pat
     assert [p.name for p in kept.iterdir()] == ["a.png"]
 
 
+def across(monkeypatch, shot):
+    """Pictures on another drive, for the shot's own rename and nothing else"""
+    real = os.rename
+
+    def rename(src, dst, *a, **k):
+        if Path(src) == shot:
+            raise OSError(18, "cross-device")
+        return real(src, dst, *a, **k)
+    monkeypatch.setattr(vanilla.os, "rename", rename)
+
+
 def test_a_copy_to_another_drive_is_on_disk_before_the_shot_goes(tmp_path, monkeypatch):
     shot = tmp_path / "shot.png"
     shot.write_bytes(b"x" * 3000)
@@ -746,8 +757,7 @@ def test_a_copy_to_another_drive_is_on_disk_before_the_shot_goes(tmp_path, monke
     target = tmp_path / "Pictures" / "shot.png"
     target.parent.mkdir()
     real_fsync, real_unlink, order = os.fsync, os.unlink, []
-    monkeypatch.setattr(vanilla.os, "rename",
-                        lambda *a, **k: (_ for _ in ()).throw(OSError(18, "cross-device")))
+    across(monkeypatch, shot)
     monkeypatch.setattr(vanilla.os, "fsync", lambda fd: (order.append("fsync"), real_fsync(fd)))
     monkeypatch.setattr(vanilla.os, "unlink",
                         lambda p, *a, **k: (order.append("unlink"), real_unlink(p, *a, **k)))
@@ -756,6 +766,7 @@ def test_a_copy_to_another_drive_is_on_disk_before_the_shot_goes(tmp_path, monke
 
     assert order[:2] == ["fsync", "unlink"] and not shot.exists()
     assert target.read_bytes() == b"x" * 3000
+    assert sorted(p.name for p in target.parent.iterdir()) == ["shot.png"]
     assert int(target.stat().st_mtime) == 1_700_000_000
 
 
@@ -764,12 +775,41 @@ def test_a_copy_never_takes_back_a_file_it_didnt_make(tmp_path, monkeypatch):
     shot, target = tmp_path / "shot.png", tmp_path / "taken.png"
     shot.write_bytes(b"mine")
     target.write_bytes(b"someone else's")
-    monkeypatch.setattr(vanilla.os, "rename",
-                        lambda *a, **k: (_ for _ in ()).throw(OSError(18, "cross-device")))
+    across(monkeypatch, shot)
 
     with pytest.raises(FileExistsError):
         vanilla._carry(shot, target)
     assert target.read_bytes() == b"someone else's" and shot.read_bytes() == b"mine"
+    # and its own half took itself back
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["shot.png", "taken.png"]
+
+
+def test_a_copy_cut_off_by_a_power_cut_is_never_a_broken_picture(tmp_path, monkeypatch):
+    # no except runs when the power goes, so stand in for that with an fsync
+    # that never comes back and a clean-up that never happens
+    shot, target = tmp_path / "shot.png", tmp_path / "Pictures" / "shot.png"
+    shot.write_bytes(b"mine")
+    target.parent.mkdir()
+    across(monkeypatch, shot)
+
+    class PowerCut(BaseException):
+        pass
+
+    def fsync(fd):
+        raise PowerCut
+    monkeypatch.setattr(vanilla.os, "fsync", fsync)
+    monkeypatch.setattr(vanilla.os, "unlink", lambda *a, **k: None)
+
+    with pytest.raises(PowerCut):
+        vanilla._carry(shot, target)
+    assert [p.name for p in target.parent.iterdir()] == ["shot.png.part"]
+    assert shot.read_bytes() == b"mine"
+
+
+def test_a_width_windows_counts_twice_is_counted_twice():
+    # an emoji or a rare CJK character is one code point but two UTF-16 units
+    assert vanilla._wlen("C:/games/a") == 10
+    assert vanilla._wlen("C:/games/\U0001F3AE") == 11
 
 
 def test_a_backup_folder_that_cant_be_made_moves_nothing_and_says_so_once(tmp_path, monkeypatch):
