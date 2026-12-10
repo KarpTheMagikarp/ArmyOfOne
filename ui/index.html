@@ -5570,9 +5570,8 @@ const Nova = (() => {
 
   function build(){
     tab = toolTab("nvTab", "Settings", 1, () =>
-      (LAUNCHER_APPS.includes((game() || {}).appid) ? "Graphics, frame rate and the voice language."
-                                                    : "Graphics, frame rate and stutter fixes.")
-      + " Takes effect next time the game starts.", toggle);
+      LAUNCHER_APPS.includes((game() || {}).appid) ? "Graphics, frame rate and the voice language."
+                                                   : "Graphics, frame rate and stutter fixes.", toggle);
 
     panel = document.createElement("div");
     panel.id = "nv";
@@ -6324,7 +6323,7 @@ const Mods = (() => {
 
   function build(){
     tab = toolTab("mdTab", "Mods", 0,
-      "Drop in a mod you downloaded, and see what is already installed.",
+      "Drop in or remove any of the mods you download.",
       toggle);
 
     panel = document.createElement("div");
@@ -7846,7 +7845,7 @@ const More = (() => {
 
   function build(){
     tab = toolTab("moTab", "More", 2,
-      "Extra tools for this game, like putting it back to vanilla.", toggle);
+      "Extra tools for the game.", toggle);
     panel = document.createElement("div");
     panel.id = "mo";
     panel.innerHTML = `
