@@ -212,7 +212,8 @@ def test_the_drawer_hears_how_far_the_build_and_the_install_have_got(world):
     """
     the runs are most of a build: six of them for High Quality, each a
     seventh, with the originals and the layout the seventh before them. The
-    install of what it built is a step of its own, from 0 again
+    install of what it built is a step of its own, from 0 again. Each run's a
+    while of the same percent, so the line names whose model it's on
     """
     bridge, game, tmp = world
     heard = []
@@ -224,9 +225,15 @@ def test_the_drawer_hears_how_far_the_build_and_the_install_have_got(world):
     assert [said["phase"] for said in heard[:2]] == ["read", "build"]
     for phase in ("build", "install"):
         shares = [said["done"] for said in heard if said["phase"] == phase and "done" in said]
-        assert shares[0] == 0 and shares[-1] == 100 and shares == sorted(set(shares)), shares
-        assert all(said["of"] == 100 and said["name"] == "HD Models Plus"
+        assert shares[0] == 0 and shares[-1] == 100 and shares == sorted(shares), shares
+        assert all(said["of"] == 100 and said["name"].endswith("HD Models Plus")
                    for said in heard if said["phase"] == phase and "done" in said)
+    builds = [(said["name"], said["done"]) for said in heard
+              if said["phase"] == "build" and "done" in said]
+    assert list(dict.fromkeys(n for n, _ in builds)) == ["HD Models Plus"] + [
+        f"{who} for HD Models Plus" for who in ("Lightning", "Snow", "Sazh", "Hope", "Vanille", "Fang")]
+    # a new name says the percent it's at again, nothing else repeats
+    assert len(builds) == len(set(builds)), builds
     built = [said["done"] for said in heard if said["phase"] == "build" and "done" in said]
     assert {14, 28, 42, 57, 71, 85, 99} <= set(built), built
     # the originals are read a half at a time, the first half of that seventh

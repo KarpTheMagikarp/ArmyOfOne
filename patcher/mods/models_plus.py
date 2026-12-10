@@ -238,7 +238,9 @@ def build(install_dir, source, root: str, version: str, on_line=None, cancel=Non
     the version's models, built into a folder of ours under the undo store, and
     that folder's models\\mod. The caller puts those in and clears the folder.
     Nothing touches the game here: a recipe that fails leaves it as it was.
-    `progress(done, of)` hears how far it's got, out of a hundred.
+    `progress(done, of, who)` hears how far it's got, out of a hundred, and
+    whose model it's on: each one's a minute or so of the percent not moving,
+    so the line saying who's next is what shows it hasn't stuck.
 
     Built natively (hdmodels/), the way FF XIII HD Models.exe builds them, out
     of the download's own Data\\ and textures and the originals read above,
@@ -251,7 +253,14 @@ def build(install_dir, source, root: str, version: str, on_line=None, cancel=Non
     from patcher.mods.meter import Meter
     from patcher.paths import undo_store_for
 
-    meter = Meter(progress)
+    said = [0, None]
+
+    def tell(done=None, of=100):
+        if done is not None:
+            said[0] = done
+        if progress is not None:
+            progress(said[0], 100, said[1])
+    meter = Meter(tell)
     steps = plan(source, root, version)
     for member, _ in source.members():
         relative = member[len(root):] if member.startswith(root) else ""
@@ -278,6 +287,9 @@ def build(install_dir, source, root: str, version: str, on_line=None, cancel=Non
             if cancel is not None and cancel.is_set():
                 raise hd_runner.Cancelled(f"stopped while building {name}")
             who = person(writes[0].rsplit("/", 1)[-1].split(".")[0])
+            if who != said[1]:
+                said[1] = who
+                tell()
             raw = files.read(f"Data\\{name}.txt")
             try:
                 made = builder.run(raw, files, log=on_line, cancel=cancel)

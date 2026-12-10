@@ -3319,14 +3319,16 @@ class UiBridge:
 
         def said(word, **more):
             if phase is not None:
-                phase(word, name=name, **more)
+                phase(word, **{"name": name, **more})
+
+        def building(done, of, who=None):
+            said("build", done=done, of=of, **({"name": f"{who} for {name}"} if who else {}))
 
         work = None
         try:
             said("build")
             work = models_plus.build(install_dir, source, root, version, on_line=on_line,
-                                     cancel=cancel, hd_root=hd_root,
-                                     progress=lambda n, of: said("build", done=n, of=of))
+                                     cancel=cancel, hd_root=hd_root, progress=building)
             with game_files.Source(models_plus.built_at(work)) as built:
                 found = game_files.look_in(built, game, root=name)
                 said("install")
