@@ -356,10 +356,10 @@ def test_the_drawers_live_inside_the_scaled_stage():
     the black bars in the first place.
     """
     ui = without_comments(read_ui_text())
-    for panel in ("#nv{", "#md{"):
+    for panel in ("#nv{", "#md{", "#mo{"):
         block = ui[ui.index(panel):ui.index("}", ui.index(panel))]
         assert "position:absolute" in block, f"{panel} is not anchored to the stage"
-    assert ui.count("app.appendChild(panel);") == 2
+    assert ui.count("app.appendChild(panel);") == 3
     assert 'document.body.appendChild(panel)' not in ui
     # and the bar that opens them to #frame, not to the body. Not #stage either:
     # that starts a rule's width under the help bar and clips, which left a
@@ -1907,7 +1907,7 @@ def test_the_open_drawer_marks_its_own_tab():
     everything else.
     """
     ui = read_ui_text()
-    assert "#app:has(#nv.on) #nvTab,#app:has(#md.on) #mdTab{" in ui
+    assert "#app:has(#nv.on) #nvTab,#app:has(#md.on) #mdTab,#app:has(#mo.on) #moTab{" in ui
 
 
 def test_the_corner_bar_does_not_show_on_the_game_list():
@@ -2668,7 +2668,7 @@ def test_an_open_drawer_stops_the_game_selection_moving_under_it():
     ui = read_ui_text()
 
     assert "function drawerOpen()" in ui
-    assert '"#nv.on, #md.on"' in ui, "both drawers, not just NovaFix"
+    assert '"#nv.on, #md.on, #mo.on"' in ui, "every drawer, not just NovaFix"
 
     body = ui[ui.index("function cycle(dir){"):]
     body = body[:body.index("\n}")]

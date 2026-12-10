@@ -1028,7 +1028,7 @@ body.m1 #toolBar{opacity:0;visibility:hidden;pointer-events:none;
    the panels are appended after #frame, so no sibling combinator reaches back
    here and :has is what is left. a renderer without it loses the held state
    and keeps everything else. */
-#app:has(#nv.on) #nvTab,#app:has(#md.on) #mdTab{color:#fff;
+#app:has(#nv.on) #nvTab,#app:has(#md.on) #mdTab,#app:has(#mo.on) #moTab{color:#fff;
   background:rgba(240,180,41,.16)}
 
 /* The panel is absolute inside #app rather than fixed to the window, for the
@@ -1105,6 +1105,61 @@ body.m1 #toolBar{opacity:0;visibility:hidden;pointer-events:none;
   border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.07);color:#dfe6ec}
 #nv footer button.go{background:var(--edge);border-color:var(--edge);color:var(--ink-dark);font-weight:600}
 #nvNote{flex:1;font-size:11.5px;color:#8b98a3;min-width:0}
+</style>
+
+<style id="more-style">
+/* More drawer, the third in the corner bar: what's about ArmyOfOne itself
+   rather than the game's patches or its mods. Same slide and shell as the
+   other two. */
+#mo{position:absolute;top:0;right:0;bottom:0;width:min(400px,84%);z-index:51;
+  background:#05070a;border-left:2px solid var(--edge);
+  box-shadow:-14px 0 40px rgba(0,0,0,.6);
+  transform:translateX(100%);transition:transform .26s cubic-bezier(.15,.95,.25,1),
+    visibility 0s .26s;
+  display:flex;flex-direction:column;font-family:var(--font-ui);visibility:hidden}
+#mo.on{transform:none;visibility:visible;transition:transform .26s cubic-bezier(.15,.95,.25,1)}
+#mo header{padding:18px 20px 12px;border-bottom:1px solid rgba(255,255,255,.12)}
+#app > #mo.swap{transition:none}
+#moBody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 20px 16px}
+#mo .grp{margin-top:14px;font-size:11px;letter-spacing:1.6px;text-transform:uppercase;
+  color:#7d8895}
+#mo .act{display:flex;align-items:center;gap:12px;padding:10px 0;
+  border-bottom:1px solid rgba(255,255,255,.07)}
+#mo .act .n{flex:1;min-width:0}
+#mo .act .n b{display:block;font-family:var(--font-display);font-size:13.5px;color:#e6ebf0}
+#mo .act .n span{display:block;font-size:11.5px;color:#8b98a3;line-height:1.45;margin-top:2px}
+/* the body's and footer's buttons only: the header's are the drawer tabs,
+   which .dtab draws as words, not boxes */
+#moBody button,#mo footer button{flex:none;font-family:var(--font-ui);font-size:11.5px;
+  padding:5px 12px;color:#c8d2dc;background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.16)}
+#moBody button:hover,#mo footer button:hover{background:rgba(255,255,255,.14);color:#fff}
+#moBody button:disabled{opacity:.45;pointer-events:none}
+/* the confirm. Cancel is the gold one, since backing out is the answer a
+   misclick should land on */
+#moAsk{margin:12px 0 4px;padding:14px 14px 12px;border:1px solid rgba(255,255,255,.16);
+  background:rgba(255,255,255,.03)}
+#moAsk[hidden],#moLog[hidden],#mo .pics[hidden]{display:none}
+#moAsk .q{font-family:var(--font-display);font-size:14px;color:#fff;margin:0 0 8px}
+#moAsk p{font-size:12px;color:#aab5bf;line-height:1.5;margin:0 0 8px}
+#moAsk p em{font-style:normal;color:#dfe6ec}
+#mo .pics{position:relative;display:flex;align-items:center;gap:9px;padding:4px 0 6px;
+  font-size:12px;color:#c8d2dc}
+#mo .pics .box{position:static;transform:none;width:12px;height:12px}
+#mo .pics .box::after{width:var(--tick,6px);height:var(--tick,6px)}
+#mo .pics[data-on="true"] .box::after{transform:scale(1)}
+#moAsk .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+#moAsk .btns .go{background:var(--edge);border-color:var(--edge);color:var(--ink-dark);font-weight:600}
+#moAsk .btns .go:hover{background:var(--gold-hi);border-color:var(--gold-hi)}
+#moLog{margin:12px 0 4px;font-size:12px;color:#aab5bf;line-height:1.55}
+#moLog .head{font-family:var(--font-display);font-size:13.5px;color:#fff;margin-bottom:4px}
+#moLog .bad{color:#f0a0a0}
+#moLog .line{font-size:11.5px;color:#77838d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#moLog button{margin:6px 8px 0 0}
+#mo footer{padding:12px 20px;border-top:1px solid rgba(255,255,255,.12);
+  display:flex;gap:10px;align-items:center}
+#mo footer button{font-size:12.5px;padding:7px 16px}
+#moNote{flex:1;font-size:11.5px;color:#8b98a3;min-width:0}
 </style>
 
 <style id="mods-style">
@@ -3905,13 +3960,13 @@ addEventListener("wheel", e => {
    NovaFix.ini), so the selection can't move under it. Blocked rather than
    followed, since following throws away unsaved edits. */
 function drawerOpen(){
-  return !!document.querySelector("#nv.on, #md.on");
+  return !!document.querySelector("#nv.on, #md.on, #mo.on");
 }
 
 /* every way out of a side drawer: Close, Escape, or a click outside the
    panel. Returns whether it closed something, so the global Escape handler
    doesn't also run back() and drop you on the start screen. */
-const DRAWERS = [["#nv", "#nvTab"], ["#md", "#mdTab"]];
+const DRAWERS = [["#nv", "#nvTab"], ["#md", "#mdTab"], ["#mo", "#moTab"]];
 
 /* Pressing the other tab is a switch, not a request for a second window. Both
    panels are position:absolute right:0, so opening one without closing the
@@ -4404,6 +4459,7 @@ function scan(g){
       // dropped now lands in the folder it will read.
       Nova.offer(true);
       Mods.offer(true);
+      More.offer(true);
     } else {
       found.delete(g.id);
       // the how-to-fix half is added here rather than by the backend, which
@@ -4441,6 +4497,8 @@ window.__patch = {
     if (event && event.type === "dropped"){ Drop.dropped(event.paths, event); return; }
     // a mod from the drawer going into the archives
     if (event && event.type === "mods"){ Mods.progress(event); return; }
+    // Back to vanilla, from the More drawer
+    if (event && event.type === "vanilla"){ More.receive(event); return; }
     // so does the verdict on a direct launch, which is only known once the
     // process it started has exited
     if (event && event.type === "launch"){ if (event.message) say(event.message); return; }
@@ -5349,7 +5407,7 @@ function toolBar(){
    A tab with nothing behind it (Mods before the proxy's in) is dropped along
    with the slash, leaving a plain heading. Mods then Settings, in the corner
    bar's order, each staying put whichever drawer's open. */
-const DRAWER_TABS = [["md", "Mods"], ["nv", "Settings"]];
+const DRAWER_TABS = [["md", "Mods"], ["nv", "Settings"], ["mo", "More"]];
 
 function drawerTabs(activeId){
   const nav = document.createElement("nav");
@@ -7762,6 +7820,227 @@ const Mods = (() => {
            fail, progress, acquired, unpacked,
            // a finished run redraws whatever panel is open
            repaint: () => { if (repaint) repaint(); } };
+})();
+
+/* the More drawer. Back to vanilla lives here, away from Apply and out of
+   Mods (ArmyOfOne's own patches aren't mods), behind one confirm with Cancel
+   as the gold button, since what it does takes a minute to put back. */
+const More = (() => {
+  let tab = null, panel = null;
+  // the game a run is going on and what to call it, so a game switch mid-run
+  // still hears its end
+  let running = null, runName = "";
+  // what the confirm last read for this game: its name and screenshot count
+  let asked = null;
+  // the game the result on show is about, so another game's drawer opens clean
+  let shownFor = null;
+
+  function build(){
+    tab = toolTab("moTab", "More", 2,
+      "Put the game back to how it was before any mods.", toggle);
+    panel = document.createElement("div");
+    panel.id = "mo";
+    panel.innerHTML = `
+      <header></header>
+      <div id="moBody">
+        <div class="grp">This game</div>
+        <div class="act">
+          <div class="n"><b>Back to vanilla</b>
+            <span>Puts the game back to how Steam installed it. Any other mods you had get moved to a backup folder instead of deleted, so you can grab them back later.</span></div>
+          <button id="moVanilla">Back to vanilla</button>
+        </div>
+        <div id="moAsk" hidden>
+          <p class="q"></p>
+          <p>This takes off everything ArmyOfOne installed, HD Project included. Your other mods go into the <em>ArmyOfOne backup</em> folder in your game folder, so nothing gets lost.</p>
+          <div class="pics" data-on="true" hidden><span class="box"></span><span class="t"></span></div>
+          <div class="btns"><button id="moYes">Back to vanilla</button><button id="moNo" class="go">Cancel</button></div>
+        </div>
+        <div id="moLog" hidden></div>
+      </div>
+      <footer>
+        <div id="moNote" aria-live="polite"></div>
+        <button id="moClose">Close</button>
+      </footer>`;
+    app.appendChild(panel);
+    panel.querySelector("header").appendChild(drawerTabs("mo"));
+    $("#moClose").addEventListener("click", close);
+    $("#moVanilla").addEventListener("click", ask);
+    $("#moNo").addEventListener("click", unask);
+    $("#moYes").addEventListener("click", go);
+    const pics = panel.querySelector(".pics");
+    pics.addEventListener("click", () =>
+      pics.dataset.on = pics.dataset.on === "true" ? "false" : "true");
+  }
+
+  function available(){ const api = BRIDGE(); return !!(api && api.back_to_vanilla); }
+
+  // up once a game's found, since there's a folder to put back then
+  function offer(on){
+    if (!tab) build();
+    if (tab) tab.classList.toggle("on", !!on && available());
+    syncTools();
+  }
+
+  function note(text){ if (panel) $("#moNote").textContent = text || ""; }
+
+  function toggle(){ panel.classList.contains("on") ? close() : open(); }
+  function open(){
+    if (!target) return;
+    if (!panel) build();
+    closeOtherDrawers("#mo");
+    syncDrawerTabs();
+    // a confirm or a result left up for another game would name the wrong one
+    if (!running && asked && asked.game !== target) unask();
+    if (!running && shownFor && shownFor !== target){
+      $("#moLog").hidden = true;
+      shownFor = null;
+      note("");
+    }
+    panel.classList.add("on");
+  }
+  function close(){ if (panel) panel.classList.remove("on"); }
+
+  async function ask(){
+    if (running || !target) return;
+    const game = target, api = BRIDGE();
+    if (!api || !api.vanilla_survey) return;
+    $("#moVanilla").disabled = true;
+    note("Checking the game...");
+    let answer;
+    try { answer = await api.vanilla_survey(game); }
+    catch (e) { answer = { ok: false, error: "Couldn't reach the patcher." }; }
+    $("#moVanilla").disabled = false;
+    note("");
+    if (game !== target) return;
+    if (!answer || !answer.ok){ note((answer && answer.error) || "Couldn't find the game."); return; }
+    asked = { game, name: answer.name, shots: answer.screenshots || 0 };
+    $("#moLog").hidden = true;
+    panel.querySelector("#moAsk .q").textContent = `Put ${answer.name} back to vanilla?`;
+    const pics = panel.querySelector(".pics");
+    pics.hidden = !asked.shots;
+    pics.dataset.on = "true";
+    pics.querySelector(".t").textContent = asked.shots === 1
+      ? "Move my ReShade screenshot to Pictures"
+      : `Move my ${asked.shots} ReShade screenshots to Pictures`;
+    $("#moAsk").hidden = false;
+    $("#moVanilla").hidden = true;
+    $("#moNo").focus();
+  }
+
+  function unask(){
+    if (!panel || running) return;
+    $("#moAsk").hidden = true;
+    $("#moVanilla").hidden = false;
+    asked = null;
+    note("");
+  }
+
+  async function go(){
+    if (running || !asked || asked.game !== target) return;
+    const api = BRIDGE();
+    const keep = !asked.shots || panel.querySelector(".pics").dataset.on === "true";
+    const game = asked.game;
+    // running before the call, like Apply's waiter: a quick run's done can
+    // come back ahead of the call's own answer, and dropped it'd leave the
+    // drawer saying "hang tight" for good. Set first, a second press is a no-op
+    running = game;
+    runName = asked.name;
+    $("#moAsk").hidden = true;
+    $("#moVanilla").hidden = false;
+    $("#moVanilla").disabled = true;
+    const log = $("#moLog");
+    log.hidden = false;
+    log.innerHTML = `<div class="head">Putting ${esc(runName)} back to vanilla...</div><div class="line"></div>`;
+    shownFor = game;
+    note("Hang tight, and keep the game closed until this finishes.");
+    let started;
+    try { started = await api.back_to_vanilla(game, keep); }
+    catch (e) { started = { ok: false, error: "Couldn't reach the patcher." }; }
+    if (started && started.started) return;
+    // turned away, so back to the confirm it was on, with why
+    if (running !== game) return;
+    running = null;
+    log.hidden = true;
+    shownFor = null;
+    $("#moVanilla").disabled = false;
+    $("#moVanilla").hidden = true;
+    $("#moAsk").hidden = false;
+    note((started && started.error) || "It didn't start.");
+  }
+
+  function receive(ev){
+    if (!panel || ev.gameId !== running) return;
+    if (ev.stage === "line"){
+      const line = $("#moLog .line");
+      // the newest thing it's doing, one line: the full list goes to patcher.log
+      if (line) line.textContent = String(ev.text || "").replace(/^\[\w+\]\s*/, "");
+      return;
+    }
+    if (ev.stage !== "done") return;
+    const name = runName || "The game";
+    running = null;
+    asked = null;
+    $("#moVanilla").disabled = false;
+    note("");
+    report(name, ev);
+    shownFor = ev.gameId;
+    // shut, the drawer can't say it's done, so the help bar does
+    if (!isOpen()) say(ev.ok ? `${name} is back to vanilla.`
+                             : `Back to vanilla on ${name} needs a look. It's in More.`);
+    // the rows go back to what's really on disk now
+    const g = GAMES().find(x => x.id === ev.gameId);
+    if (g && game() === g) scan(g);
+  }
+
+  function report(name, ev){
+    const log = $("#moLog");
+    const parts = [];
+    if (ev.error){
+      parts.push(`<div class="head bad">Something went wrong partway through.</div><div>${esc(ev.error)}</div>`);
+    } else if (!ev.swept){
+      const why = (ev.failed || []).map(f => `${esc(f.label)}: ${esc(f.detail)}`).join("<br>");
+      parts.push(`<div class="head bad">Some of it couldn't come off.</div>`,
+                 `<div>${why}</div>`,
+                 `<div>Nothing else got moved yet. Close the game and anything else using its files, then give it another go.</div>`);
+    } else {
+      // ok is false when something wouldn't move, and then it isn't all the way back
+      parts.push(ev.ok ? `<div class="head">${esc(name)} is back to vanilla!</div>`
+                       : `<div class="head">${esc(name)} is almost back to vanilla.</div>`);
+      if (ev.tookOff) parts.push(`<div>Took off the ${ev.tookOff === 1 ? "one thing" : ev.tookOff + " things"} ArmyOfOne had installed.</div>`);
+      const moved = (ev.moved || []).length;
+      // by name while that's still readable, since "winmm.dll" says more than "1 file"
+      const names = (ev.moved || []).map(m => esc(String(m).split(/[\\/]/).pop()));
+      const listed = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
+                                      : names[0];
+      if (moved) parts.push(moved <= 3
+          ? `<div>Your ${listed} ${moved === 1 ? "is" : "are"} in the backup folder now.</div>`
+          : `<div>Moved ${moved} other files and folders into the backup folder.</div>`,
+        `<button data-open="backup">Open the backup folder</button>`);
+      if (ev.pictures) parts.push(`<div>Your ${ev.pictures === 1 ? "screenshot is" : ev.pictures + " screenshots are"} in your Pictures folder, under ArmyOfOne.</div>`,
+                                  `<button data-open="pictures">Show me</button>`);
+      if (!ev.tookOff && !moved && !ev.pictures && !(ev.stuck || []).length)
+        parts.push(`<div>It was already vanilla, so there was nothing to do.</div>`);
+      if ((ev.stuck || []).length)
+        parts.push(`<div class="bad">Couldn't move ${ev.stuck.map(esc).join(", ")}. If the game or another program has ${ev.stuck.length === 1 ? "it" : "them"} open, close it and try again, or move ${ev.stuck.length === 1 ? "it" : "them"} out by hand. The log has the details.</div>`);
+    }
+    log.innerHTML = parts.join("");
+    log.hidden = false;
+    const game = ev.gameId;
+    log.querySelectorAll("button[data-open]").forEach(b => b.addEventListener("click", () => {
+      const api = BRIDGE();
+      if (api && api.open_vanilla_folder)
+        Promise.resolve(api.open_vanilla_folder(game, b.dataset.open))
+          .then(r => { if (r && !r.ok) note(r.error || ""); }).catch(() => {});
+    }));
+  }
+
+  function esc(text){
+    return String(text).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  }
+
+  function isOpen(){ return !!panel && panel.classList.contains("on"); }
+
+  return { offer, open, close, isOpen, receive };
 })();
 
 /* A run that has stopped saying anything at all. Every event the backend
