@@ -34,7 +34,26 @@ def bundled_sources(manifest_path: Path):
                 yield patch.get("id", "?"), bool(patch.get("default_enabled")), source
 
 
+def missing_modules(toc: Path) -> list:
+    """
+    the mesh edit modules PyInstaller left out. wrb imports them by name, so a
+    build without them is clean and only fails on the first HD Models Plus drop
+    """
+    sys.path.insert(0, str(REPO))
+    from patcher.mods.hdmodels.wrb import MODULES
+
+    listed = toc.read_text(encoding="utf-8", errors="replace")
+    return [name for name in MODULES if f"'patcher.mods.hdmodels.{name}'" not in listed]
+
+
 def main() -> int:
+    if len(sys.argv) > 2 and sys.argv[1] == "--modules":
+        gone = missing_modules(Path(sys.argv[2]))
+        for name in gone:
+            print(f"  NOT BUNDLED patcher.mods.hdmodels.{name}", file=sys.stderr)
+        print("every mesh edit module is bundled" if not gone else
+              "\nrefusing: HD Models Plus would refuse every recipe", file=sys.stderr if gone else sys.stdout)
+        return 1 if gone else 0
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO
     manifest_dir = root / "manifests"
     if not manifest_dir.is_dir():

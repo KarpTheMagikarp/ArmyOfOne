@@ -58,6 +58,10 @@ jobs:
           # failure at runtime, so fail the build on it instead
           python tools/check_bundle.py "$dir/_internal"
           if ($LASTEXITCODE -ne 0) { throw "a default-enabled patch has no file to install" }
+          # same trap as the webview backend: HD Models Plus's edits are
+          # imported by name, so one the analyser missed only fails on a drop
+          python tools/check_bundle.py --modules "build/ArmyOfOne/PYZ-00.toc"
+          if ($LASTEXITCODE -ne 0) { throw "an HD Models Plus edit module isn't bundled" }
           # setuptools in the bundle means its runtime hook imports it on every launch
           if (Select-String -Path "build/ArmyOfOne/PKG-00.toc" -Pattern "pyi_rth_setuptools" -Quiet) {
             throw "setuptools is back in the bundle"

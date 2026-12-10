@@ -13,7 +13,7 @@
 
 import re
 
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 from PyInstaller.utils.win32.versioninfo import (
     FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo,
     VarStruct, VSVersionInfo,
@@ -67,6 +67,11 @@ hiddenimports = [
     # static analysis for the same reason.
     "websocket",
 ]
+
+# HD Models Plus's mesh edits live in modules wrb._loaded() imports by name,
+# so the analyser can't follow them. Without these the exe refuses every
+# recipe with "a mesh edit this can't do yet"
+hiddenimports += collect_submodules("patcher.mods.hdmodels")
 
 # pywebview on windows hosts WebView2 through a WinForms control via pythonnet.
 # that whole chain is loaded through clr at runtime, so it has to be collected

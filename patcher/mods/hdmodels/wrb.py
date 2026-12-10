@@ -75,13 +75,12 @@ def handler(address: int):
 
 
 def _loaded():
+    # every one of these ships, so a missing one is a broken build, not an edit
+    # nobody's ported yet. Swallowing it is how the exe ran on with an empty
+    # HANDLERS and told people HD Models Plus used an edit it couldn't do
     if not getattr(_loaded, "done", False):
         for name in MODULES:
-            try:
-                importlib.import_module(f"patcher.mods.hdmodels.{name}")
-            except ModuleNotFoundError as e:
-                if not e.name or not e.name.endswith(name):
-                    raise
+            importlib.import_module(f"patcher.mods.hdmodels.{name}")
         _loaded.done = True
 
 
