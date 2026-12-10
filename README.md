@@ -64,9 +64,11 @@ take a look when I can:
 - LR's own add-ons: each one's `.log` in its folder under `addons` (like `addons\lr-engine-fixes`)
 
 It helps a ton if you tell me what you clicked right before it broke too. And
-if you just want everything undone, run `ArmyOfOne.exe ffxiii --revert` (or
-`ffxiii2`, `ffxiii3`) from the app's folder and it'll put that game back how it
-was.
+if you just want everything undone, open **More** and hit **Back to vanilla**.
+It takes off everything ArmyOfOne installed and moves any other mods you had
+into an `ArmyOfOne backup` folder in your game folder, so nothing gets lost and
+you can move one back whenever. The old `ArmyOfOne.exe ffxiii --revert` still
+works too, it just leaves your other mods where they are.
 
 ## Under the hood
 
