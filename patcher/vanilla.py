@@ -373,24 +373,27 @@ def _carry(picture: Path, target: Path) -> None:
         if not _other_drive(e):
             raise
     st = picture.stat()
-    with open(picture, "rb") as src:
-        # "x", so the only file it ever takes back below is the one it made
-        out = open(target, "xb")
-        try:
-            with out:
+    made = False
+    try:
+        with open(picture, "rb") as src:
+            # "x", so the only file it ever takes back below is the one it made
+            with open(target, "xb") as out:
+                made = True
                 shutil.copyfileobj(src, out, 1 << 20)
                 out.flush()
                 os.fsync(out.fileno())
-            # the date it was taken is what sorts it in Pictures
-            os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
-            # a read-only shot, or Defender, can stop this once the copy's made
-            os.unlink(picture)
-        except BaseException:
+        # the date it was taken is what sorts it in Pictures
+        os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
+        # out here, since Windows won't delete a file that's still open. A
+        # read-only shot, or Defender, can stop it once the copy's made
+        os.unlink(picture)
+    except BaseException:
+        if made:
             try:
                 os.unlink(target)
             except OSError:
                 pass
-            raise
+        raise
 
 
 def _refuses(album: Path) -> bool:

@@ -923,4 +923,5 @@ def test_armyofone_unzipped_beside_the_exe_never_moves_itself(tmp_path, monkeypa
         # the folder it's in, or one that holds that folder
         assert exe.relative_to(home).parts[0] not in names
     # and unzipped loose beside the game's exe, its own files and nothing else
-    assert names == ["Its Own Folder", "d3d9.dll", "tools", "winmm.dll"]
+    # Windows sorts paths without case
+    assert sorted(names, key=str.lower) == ["d3d9.dll", "Its Own Folder", "tools", "winmm.dll"]
