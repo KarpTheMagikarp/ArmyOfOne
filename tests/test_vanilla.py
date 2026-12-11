@@ -481,6 +481,21 @@ def test_lrs_top_folder_only_gives_up_files_that_load_or_set_up_a_mod(tmp_path):
         assert (root / name).exists(), name
 
 
+def test_a_reshade_add_on_beside_the_exe_goes_too(tmp_path):
+    """
+    a hand-installed ReShade add-on (ShaderToggler for hiding the HUD, say) is a
+    dll by another name. It was left beside LR's exe while its .ini moved
+    """
+    m, root, home = game(tmp_path, "ffxiii3")
+    for name in ("ShaderToggler.addon", "ShaderToggler.ini", "Other.addon32", "Big.addon64"):
+        (root / name).write_bytes(b"an add-on")
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert sorted(done.moved) == ["Big.addon64", "Other.addon32", "ShaderToggler.addon",
+                                  "ShaderToggler.ini"]
+
+
 def test_a_mods_empty_subfolders_go_with_it(tmp_path):
     m, root, home = game(tmp_path)
     (home / "SpecialK" / "Profiles" / "FFXIII-2").mkdir(parents=True)

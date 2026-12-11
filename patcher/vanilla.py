@@ -35,7 +35,8 @@ SHIPPED = {
 # these and not the game's stays, so a list that's missing some install's
 # file can't cost anyone a working game
 MODDY = {".dll", ".asi", ".ini", ".log", ".txt", ".cfg", ".json", ".toml", ".yml", ".yaml",
-         ".md", ".dmp", ".fx", ".fxh", ".backup", ".bak", ".old", ".off", ".prev"}
+         ".md", ".dmp", ".fx", ".fxh", ".backup", ".bak", ".old", ".off", ".prev",
+         ".addon", ".addon32", ".addon64"}
 PICTURES = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".jxr"}
 # each game's data folder, which a folder really holding the game has
 DATA = {"ffxiii": "white_data", "ffxiii2": "alba_data", "ffxiii3": "weiss_data"}
@@ -47,8 +48,9 @@ MOD_DIRS = {"addons", "extra", "extras", "mods", "dll", "reshade", "reshade-shad
 OURS_LEFT = {"addons", "reshade"}
 # and in a game's top folder, only files that load or set up a mod, since
 # whatever else is there could just as well be the player's own
+# ReShade add-ons are dlls under another name, and load from beside the exe the same way
 TOP_FILES = {".dll", ".asi", ".ini", ".log", ".cfg", ".dmp", ".backup", ".bak", ".old", ".off",
-             ".prev"}
+             ".prev", ".addon", ".addon32", ".addon64"}
 
 README = """These were in your game folder when you hit Back to vanilla in ArmyOfOne.
 They don't do anything sitting in here, since the game only loads mods from
