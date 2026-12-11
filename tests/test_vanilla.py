@@ -980,3 +980,113 @@ def test_armyofone_unzipped_beside_the_exe_never_moves_itself(tmp_path, monkeypa
     # and unzipped loose beside the game's exe, its own files and nothing else
     # Windows sorts paths without case
     assert sorted(names, key=str.lower) == ["d3d9.dll", "Its Own Folder", "tools", "winmm.dll"]
+
+
+def pe32(image_size=0, text_size=0):
+    header = bytearray(0x400)
+    struct.pack_into("<I", header, 0x3C, 0x80)
+    header[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<HHI", header, 0x84, 0x014C, 1, 0x1234)
+    struct.pack_into("<H", header, 0x84 + 16, 0xE0)
+    struct.pack_into("<H", header, 0x98, 0x10B)
+    struct.pack_into("<I", header, 0x98 + 56, image_size)
+    text = 0x98 + 0xE0
+    header[text:text + 5] = b".text"
+    struct.pack_into("<I", header, text + 8, text_size)
+    return bytes(header)
+
+
+def recorded_apply(root, m, state, ids, monkeypatch):
+    import patcher.paths
+    from patcher.state import applied_recorder, record_reader, scan_patch_status
+
+    monkeypatch.setattr(patcher.paths, "state_path_for", lambda g: state)
+    status = scan_patch_status(root, m, state)
+    return run_patches(root, m, ids, already_applied_check=lambda p: status.get(p, False),
+                       on_applied=applied_recorder(root, m, state), recorded=record_reader(state))
+
+
+@pytest.mark.parametrize("game_id", ["ffxiii2", "ffxiii3"])
+def test_a_4gb_flag_from_before_us_comes_off_too(tmp_path, monkeypatch, game_id):
+    from patcher.patch_ops import flip_laa_flag
+
+    m, root, home = game(tmp_path, game_id)
+    exe = root / m.executable_relative_path
+    steam = pe32()
+    exe.write_bytes(flip_laa_flag(steam))
+    state = tmp_path / "state.json"
+    # Apply sees it already on and records nothing, which is the whole problem
+    recorded_apply(root, m, state, {"flip_laa_flag"}, monkeypatch)
+    assert "flip_laa_flag" not in load_state(state)["applied_patches"]
+
+    done = vanilla.back_to_vanilla(root, m, state, today=DAY)
+
+    assert exe.read_bytes() == steam
+    assert [r.patch_id for r in done.took_off] == ["flip_laa_flag"]
+
+
+def test_xiii_with_a_hand_set_flag_comes_back_as_steams_exe(tmp_path, monkeypatch):
+    from patcher.engine import current_cover
+    from patcher.patch_ops import flip_laa_flag
+
+    m, root, home = game(tmp_path, "ffxiii")
+    exe = root / m.executable_relative_path
+    steam = pe32(38899712, 13181582)
+    (home / "untouched.exe").write_bytes(steam)
+    exe.write_bytes(flip_laa_flag(steam))
+    state = tmp_path / "state.json"
+    recorded_apply(root, m, state, {"install_dinput8_shim", "flip_laa_flag"}, monkeypatch)
+
+    vanilla.back_to_vanilla(root, m, state, today=DAY)
+
+    # shim gone and flag left on is "Application load error 3:0000065432"
+    assert current_cover(root, m) == "none"
+    assert exe.read_bytes() == steam
+
+
+def test_xiiis_community_exe_keeps_its_flag(tmp_path):
+    from patcher.patch_ops import flip_laa_flag
+
+    m, root, home = game(tmp_path, "ffxiii")
+    exe = root / m.executable_relative_path
+    community = flip_laa_flag(pe32(38313984, 13185024))
+    exe.write_bytes(community)
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert exe.read_bytes() == community
+    assert not done.took_off
+
+
+def test_an_exe_without_the_flag_isnt_rewritten(tmp_path):
+    m, root, home = game(tmp_path, "ffxiii3")
+    exe = root / m.executable_relative_path
+    exe.write_bytes(pe32())
+    os.utime(exe, (1_000_000, 1_000_000))
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert exe.stat().st_mtime == 1_000_000
+    assert not done.took_off
+
+
+def test_a_locked_exe_stops_before_the_sweep(tmp_path, monkeypatch):
+    import patcher.engine
+    from patcher.patch_ops import flip_laa_flag
+
+    m, root, home = game(tmp_path, "ffxiii3")
+    exe = root / m.executable_relative_path
+    flagged = flip_laa_flag(pe32())
+    exe.write_bytes(flagged)
+    (home / "d3d9.dll").write_bytes(b"theirs")
+
+    def locked(target, data):
+        raise PermissionError(13, "Access is denied")
+    monkeypatch.setattr(patcher.engine, "write_atomic", locked)
+
+    done = vanilla.back_to_vanilla(root, m, tmp_path / "state.json", today=DAY)
+
+    assert not done.ok and not done.swept
+    assert [r.patch_id for r in done.reverted if not r.ok] == ["flip_laa_flag"]
+    assert exe.read_bytes() == flagged
+    assert (home / "d3d9.dll").read_bytes() == b"theirs"

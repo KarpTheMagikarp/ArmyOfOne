@@ -14,7 +14,7 @@
       "requires_backup": false,
       "default_enabled": true,
       "ui_job_id": "laa",
-      "notes": "kept for XIII-2 only. NovaFix's ff13_2 title adapter states that an LAA-only edit leaves .text and its build fingerprint unchanged, so the 4GB patch and the proxy coexist here. XIII is the opposite and has no LAA patch at all: see ffxiii.json."
+      "notes": "kept for XIII-2 only. NovaFix's ff13_2 title adapter states that an LAA-only edit leaves .text and its build fingerprint unchanged, so the 4GB patch and the proxy coexist here. XIII is the opposite, its CEG exe needs a cover in front of the check: see ffxiii.json."
     },
     {
       "id": "install_novafix",

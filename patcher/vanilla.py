@@ -265,6 +265,42 @@ def _loaders_off(install_dir: Path, manifest) -> list:
     return out
 
 
+def _flag_off(install_dir: Path, manifest) -> list:
+    """
+    the 4GB flag when something before us set it. Apply only records what it
+    flipped, so an exe that came in flagged never comes off through Revert, and
+    on XIII that's worse than untidy: the shim that covered the flag for Steam
+    just came off, so a flag left on is a game that won't launch
+    """
+    from patcher.engine import resolve_target_path, unpatch_exe
+    from patcher.patch_ops import identify_xiii_build, is_laa_enabled
+    from patcher.revert import RevertResult
+
+    patch = next((p for p in manifest.patches if p.operation == "flip_laa_flag"), None)
+    if patch is None:
+        return []
+    target = resolve_target_path(install_dir, manifest, patch)
+    try:
+        data = target.read_bytes()
+        if not is_laa_enabled(data):
+            return []
+        # the community exe has no DRM and isn't Steam's file, so there's no vanilla to go back to
+        if manifest.game_id == "ffxiii" and identify_xiii_build(data).get("safe_to_edit"):
+            return []
+        how = unpatch_exe(target, patch.required_backup_filename, data)
+    except FileNotFoundError:
+        return []
+    except ValueError:
+        # not a PE we can read, so not ours to touch either
+        return []
+    except OSError as e:
+        return [RevertResult(patch.id, patch.label, False, _why(e, target))]
+    return [RevertResult(patch.id, patch.label, True,
+                         f"was already on from before ArmyOfOne, so it came off too ({how}). "
+                         "If another tool changed the exe in other ways, a verify in Steam "
+                         "puts the rest back", [target.name])]
+
+
 def _drop_if_empty(folder: Path) -> None:
     """
     our add-on or ReShade folder with nothing at all under it, gone. Revert takes
@@ -525,6 +561,12 @@ def back_to_vanilla(install_dir: Path, manifest, state_path: Path, album: Path |
     done.reverted += _loaders_off(install_dir, manifest)
     if not all(r.ok for r in done.reverted):
         return done
+    flag = _flag_off(install_dir, manifest)
+    done.reverted += flag
+    if not all(r.ok for r in done.reverted):
+        return done
+    for r in flag:
+        say(f"[vanilla] the 4GB patch {r.detail}")
 
     done.unsure = _not_the_games_folder(install_dir, manifest)
     if done.unsure:
