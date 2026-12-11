@@ -58,8 +58,8 @@
 		#define FABULA_HIGHLIGHTS 0.02
 		#define FABULA_VIBRANCE 0.30
 		#define FABULA_CLARITY 0.30
-		#define FABULA_GLOW 0.45
-		#define FABULA_BLOOM 0.60
+		#define FABULA_GLOW 0.32
+		#define FABULA_BLOOM 0.45
 		#define FABULA_WARMTH 0.05
 		#define FABULA_EXPOSURE 0.5
 		#define FABULA_LIT ui_category = "Lit places";
@@ -210,7 +210,7 @@ uniform float DarkGlow < __UNIFORM_SLIDER_FLOAT1
 	ui_category = "Dark places"; ui_label = "Glow";
 	ui_min = 0.0; ui_max = 1.0;
 	ui_tooltip = "Glow in a dark place, off its lamps and torches, which is most of what it has to show.";
-> = 0.25;
+> = 0.18;
 
 uniform float DarkWarmth < __UNIFORM_SLIDER_FLOAT1
 	ui_category = "Dark places"; ui_label = "Warmth";
