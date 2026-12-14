@@ -22,9 +22,9 @@ wants to come back without the hassle. Enjoy!
 - The essential fixes, already picked for you, so you get smoother frame
   pacing and the memory fix the games need for XIII, XIII-2 and Lightning
   Returns, plus proper graphics options on XIII and XIII-2.
-- HD texture packs installed for you, just drop the FF XIII HD Project or
-  FF XIII-2 HD onto the window and pick what you want. No command prompts, and
-  it backs everything up first.
+- Full drop-in mod support. Drop a mod right onto the window, even the big ones
+  like the FF XIII HD Project or FF XIII-2 HD, and pick what you want. No
+  command prompts, and it backs everything up first.
 - Mouse support for Lightning Returns, since it shipped without any, plus my own
   engine fixes for its stutter, so busy towns stop dropping to 30 FPS.
 - Sharper shadows and ambient occlusion for Lightning Returns, drawn in before
