@@ -27,7 +27,7 @@ def ours(*patterns):
 
 
 PY = list(ours("*.py", "patcher/**/*.py", "tools/**/*.py"))
-NATIVE = list(ours("addon-src/**/*.cpp", "addon-src/**/*.h", "tools/**/*.js", "ui/index.html"))
+NATIVE = list(ours("addon-src/**/*.cpp", "addon-src/**/*.h", "tools/**/*.js", "ui/index.html", "ui/*.js"))
 
 
 def comment_lines(path):
