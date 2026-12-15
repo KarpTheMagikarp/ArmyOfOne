@@ -2275,7 +2275,8 @@ class Api:
                                       min_bytes=limits["minBytes"],
                                       names=limits.get("names") or (),
                                       nexus=limits.get("nexus"),
-                                      skip=(limits.get("skip") or ()) if drawer else ())
+                                      skip=(limits.get("skip") or ()) if drawer else (),
+                                      page_url=str(page_url or ""))
             watcher.start()
             acquisition.sizes = dict(limits.get("sizes") or {})
             # a row that's several files keeps watching after the first, which
@@ -2314,6 +2315,9 @@ class Api:
                             "game": game, "error": str(e),
                             "prompt": "Couldn't watch for the download. Use Choose file."})
             finally:
+                for name, site in watcher.refused.items():
+                    if self._log:
+                        self._log.warning("left %s alone, it came from %s, not the mod page", name, site)
                 # a Stop and another Open page while this one wound down is
                 # that one's watch, and stays
                 if self._acquiring.get(key) is acquisition:
