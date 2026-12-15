@@ -19,7 +19,7 @@ wants to come back without the hassle. Enjoy!
 
 ## What you get
 
-- The essential fixes, already picked for you, so you get smoother frame
+- The essential fixes, already set up for you, so you get smoother frame
   pacing and the memory fix the games need for XIII, XIII-2 and Lightning
   Returns, plus proper graphics options on XIII and XIII-2.
 - Full drop-in mod support. Drop a mod right onto the window, even the big ones
