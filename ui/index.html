@@ -2116,6 +2116,8 @@ const FALLBACK_MANIFEST = {
   "built": 1796546084
 };
 let MANIFEST = FALLBACK_MANIFEST;
+// the web demo (ui/demo.js) points the art at lighter copies, before WARM below asks for any of it
+if (window.DEMO) window.DEMO.media(MANIFEST);
 const GAMES = () => MANIFEST.games;
 /* The window waits on the first game's art, and every label is cut out of the
    glyph sheet. Both were only asked for once the JSON in loadAssets had come
@@ -2860,7 +2862,10 @@ async function loadAssets(){
   // leave an older one in assets. Both copies carry a build stamp and the
   // newer wins.
   if (m && m.games && m.games.length){
-    if ((m.built || 0) >= (FALLBACK_MANIFEST.built || 0)) MANIFEST = m;
+    if ((m.built || 0) >= (FALLBACK_MANIFEST.built || 0)){
+      MANIFEST = m;
+      if (window.DEMO) window.DEMO.media(m);
+    }
     else console.warn("assets/manifest.json is older than this build, using the "
                       + "inlined copy. Re-run tools/build_ui_manifest.py.");
   }
@@ -3030,13 +3035,20 @@ function swapArt(g, quiet){
    up, skipping the one on screen: at boot they competed with the one art the
    window is waiting on (it opened at 549ms with two still in flight). */
 function preloadArt(){
-  GAMES().forEach(g => { if (g.art && g.id !== shown) new Image().src = g.art; });
+  // the web demo is downloading over somebody's wifi inside another page, so it
+  // only warms the game on screen, and only once the page has loaded, since the
+  // portfolio holds its loading screen up until then. demo.js warms the others
+  // as they're pointed at
+  if (window.DEMO && document.readyState !== "complete")
+    return addEventListener("load", preloadArt, {once:true});
+  const games = window.DEMO ? GAMES().filter(g => g.id === shown) : GAMES();
+  games.forEach(g => { if (g.art && g.id !== shown) new Image().src = g.art; });
   // and each clip's first frame, which is what a game's menu opens on now, and
   // its last, which a clip that can't play falls back to and has no time to fetch
-  GAMES().forEach(g => [g.cutPoster, g.cutRest].forEach(src => { if (src) new Image().src = src; }));
+  games.forEach(g => [g.cutPoster, g.cutRest].forEach(src => { if (src) new Image().src = src; }));
   // then the clips themselves, one at a time so none of them holds up the one
   // somebody's about to watch, the game on screen first
-  const order = [...GAMES()].sort((a, b) => (b.id === shown) - (a.id === shown));
+  const order = [...games].sort((a, b) => (b.id === shown) - (a.id === shown));
   // the first that's there: a 404 comes off the list, and the one that plays
   // instead is held before its first play rather than streamed off the server
   const hold = g => {
