@@ -116,16 +116,27 @@ class Handler(BaseHTTPRequestHandler):
             path = unquote(path)
         except Exception:
             pass
-        target = (self.base / path).resolve()
+        # checked as plain text before anything touches the disk. a decoded \\host\share or C:\ would
+        # otherwise replace base outright, and resolve() on a UNC path already reaches out over SMB
+        parts = [p for p in path.replace("\\", "/").split("/") if p not in ("", ".")]
+        if any(p == ".." or ":" in p for p in parts):
+            return None
+        target = self.base.joinpath(*parts).resolve()
         try:
             target.relative_to(self.base)
         except ValueError:
-            return None  # someone walked out of the tree with ../
+            return None  # a symlink pointing out of the tree
         if target.is_dir():
             target = target / "index.html"
         return target if target.is_file() else None
 
     def respond(self, body: bool):
+        # only the app's own window talks to this server. a page that rebinds its domain to 127.0.0.1
+        # still sends its own name as the Host, so that's what gets turned away
+        host = self.headers.get("Host", "").rsplit(":", 1)[0]
+        if host not in ("127.0.0.1", "localhost"):
+            self.send_error(HTTPStatus.FORBIDDEN, "not for you")
+            return
         target = self.resolve()
         if target is None:
             self.send_error(HTTPStatus.NOT_FOUND, "not found")
