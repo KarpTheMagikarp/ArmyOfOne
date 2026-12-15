@@ -71,6 +71,27 @@
   };
   window.pywebview = { api };
 
+  // web/ holds WebP copies of the three arts at about a fifth of the PNGs, and
+  // the app never sees them: the spec bundles all of assets/ and none of web/.
+  // the other games' art and clips aren't fetched up front either (preloadArt),
+  // they come down once that game's pointed at or tabbed to
+  let games = [];
+  const warmed = new Set();
+  window.DEMO = {
+    media(m){
+      games = m.games;
+      games.forEach(g => { if (g.art) g.art = g.art.replace(/^\.\.\/assets\/(art_\w+)\.png$/, "../web/$1.webp"); });
+    },
+  };
+  const warm = e => {
+    const li = e.target.closest && e.target.closest("#games [data-id]");
+    const g = li && games.find(x => x.id === li.dataset.id);
+    if (!g || warmed.has(g.id)) return;
+    warmed.add(g.id);
+    [g.art, g.cutPoster, g.cutRest].forEach(src => { if (src) new Image().src = src; });
+  };
+  ["pointerover", "focusin"].forEach(ev => addEventListener(ev, warm, true));
+
   // a drop's answer comes from shell.py, so with no shell the drawer would sit
   // on "Reading" for the whole 8s timeout
   addEventListener("drop", e => {
