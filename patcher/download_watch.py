@@ -39,6 +39,51 @@ COPY = re.compile(r"\s*\(\d+\)$")
 INSTALLER_SUFFIXES = (".exe", ".msi")
 
 
+# the site a mod page is on, and where its files actually come down from
+SITE_FAMILIES = {
+    "nexusmods.com": ("nexusmods.com", "nexus-cdn.com"),
+    "pcgamingwiki.com": ("pcgamingwiki.com",),
+    "patreon.com": ("patreon.com", "patreonusercontent.com"),
+}
+
+
+def _domain(url: str) -> str:
+    from urllib.parse import urlsplit
+    host = (urlsplit(url.strip()).hostname or "").lower()
+    return ".".join(host.split(".")[-2:]) if "." in host else ""
+
+
+def came_from(path: Path) -> list:
+    """
+    the sites Windows says a download came from, off the Zone.Identifier mark
+    every browser leaves on one. Empty when there's no mark to read: another
+    OS, a FAT drive, or a browser that left the urls out
+    """
+    try:
+        text = Path(f"{path}:Zone.Identifier").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    found = []
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        if key.strip().lower() in ("hosturl", "referrerurl") and _domain(value):
+            found.append(_domain(value))
+    return found
+
+
+def foreign(path: Path, page_url: str) -> str | None:
+    """
+    the site a download came from when it's provably not the mod page's, else None.
+    No mark, or a page that isn't one of ours, is the old trust-the-name behaviour,
+    so a download that really is the mod never ends up ignored
+    """
+    family = SITE_FAMILIES.get(_domain(page_url or ""))
+    origins = came_from(path) if family else []
+    if not origins or any(o in family for o in origins):
+        return None
+    return origins[0]
+
+
 def original(name: str) -> str:
     """the name a browser's second copy is a copy of, any case: "Mod (1).zip" is "mod.zip" """
     lowered = name.lower()
@@ -185,6 +230,11 @@ class DownloadWatcher:
     nexus: str | None = None
     # downloads already in, which a fresh copy of is never the one waited on
     skip: Iterable[str] = ()
+    # the page the user was sent to. A name match from some other site is
+    # someone else's file with a convenient name, and never gets installed
+    page_url: str = ""
+    # what got turned away for that, name to the site it came from
+    refused: dict = field(default_factory=dict)
     _baseline: dict = field(default_factory=dict)
     _started: float = 0.0
     _sizes: dict = field(default_factory=dict)
@@ -287,7 +337,8 @@ class DownloadWatcher:
                 continue
             if not any(lowered.endswith(s) for s in self.patterns):
                 continue
-            if original(entry.name) in self._taken or not self.wanted(entry.name):
+            if original(entry.name) in self._taken or entry.name in self.refused \
+                    or not self.wanted(entry.name):
                 continue
             if not entry.is_file():
                 continue
@@ -333,6 +384,11 @@ class DownloadWatcher:
             # has to keep pointing at when this size was FIRST seen, or the
             # settle window resets on every poll and never elapses
             if now - first_seen_at_this_size < self.settle_seconds:
+                continue
+            # read once it's finished, since the browser writes the mark at the end
+            elsewhere = foreign(entry, self.page_url)
+            if elsewhere:
+                self.refused[entry.name] = elsewhere
                 continue
             self._taken.add(original(entry.name))
             return Sighting(path=entry, size=size, seen_at=now)

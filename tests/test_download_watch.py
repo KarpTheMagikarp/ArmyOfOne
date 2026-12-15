@@ -412,3 +412,61 @@ def test_a_download_already_in_is_passed_over_for_the_one_that_isnt(folder):
     assert w.poll().path == other
     clock.advance(1.5)
     assert w.poll() is None
+
+
+def _landed(folder, name, mark=None):
+    target = folder / name
+    target.write_bytes(b"x" * 1000)
+    if mark is not None:
+        # how Windows keeps it, a stream beside the file. On Linux that's just a file with the colon in its name
+        Path(f"{target}:Zone.Identifier").write_text("[ZoneTransfer]\nZoneId=3\n" + mark)
+    return target
+
+
+def _settled(w, clock):
+    w.poll()
+    clock.advance(2)
+    return w.poll()
+
+
+NEXUS = "https://www.nexusmods.com/finalfantasy13/mods/23?tab=files"
+
+
+def test_a_download_off_the_mod_page_goes_through(folder):
+    clock = Clock()
+    w = DownloadWatcher(folder=folder, clock=clock, page_url=NEXUS)
+    w.start()
+    _landed(folder, "Aerith_Garb-23-1-1-1759690588.zip",
+            "ReferrerUrl=https://www.nexusmods.com/\nHostUrl=https://supporter-files.nexus-cdn.com/x.zip\n")
+    assert _settled(w, clock) is not None
+
+
+def test_a_same_named_file_from_another_site_is_left_alone(folder):
+    """
+    while a watch is open, any site could push a file named like the mod into
+    Downloads. Its mark says where it really came from, so it never gets installed
+    """
+    clock = Clock()
+    w = DownloadWatcher(folder=folder, clock=clock, page_url=NEXUS)
+    w.start()
+    _landed(folder, "Aerith_Garb-23-1-1-1759690588.zip",
+            "ReferrerUrl=https://sketchy.example/\nHostUrl=https://sketchy.example/a.zip\n")
+    assert _settled(w, clock) is None
+    assert w.refused == {"Aerith_Garb-23-1-1-1759690588.zip": "sketchy.example"}
+
+
+def test_no_mark_to_read_keeps_the_old_behaviour(folder):
+    # a FAT drive or a browser that left the urls out can't prove anything either way
+    clock = Clock()
+    w = DownloadWatcher(folder=folder, clock=clock, page_url=NEXUS)
+    w.start()
+    _landed(folder, "Aerith_Garb-23-1-1-1759690588.zip", mark="")
+    assert _settled(w, clock) is not None
+
+
+def test_a_page_off_our_list_isnt_checked(folder):
+    clock = Clock()
+    w = DownloadWatcher(folder=folder, clock=clock, page_url="https://github.com/someone/mod/releases")
+    w.start()
+    _landed(folder, "mod.zip", "HostUrl=https://objects.githubusercontent.com/x\n")
+    assert _settled(w, clock) is not None

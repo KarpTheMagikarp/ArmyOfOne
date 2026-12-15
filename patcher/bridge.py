@@ -1529,7 +1529,7 @@ class UiBridge:
 
         save_api_key(nexus_config_path(), key)
         if self._log is not None:
-            self._log.info("nexus key stored for %s (premium=%s)", account.name, account.is_premium)
+            self._log.info("nexus key stored (premium=%s)", account.is_premium)
         return {"ok": True, "name": account.name, "isPremium": account.is_premium}
 
     def nexus_sign_out(self) -> dict:

@@ -11,6 +11,8 @@ XIII-2 and Lightning Returns) on Steam.**
   <img src="docs/demo.avif" alt="ArmyOfOne patching Final Fantasy XIII, from the start screen to all patches applied">
 </picture>
 
+Check out the full demo [on YouTube](https://www.youtube.com/watch?v=aKCYXz3vQlw)!
+
 The Final Fantasy XIII trilogy on Steam unfortunately needs a pile of community
 fixes before it runs the way it should, and setting them up usually means an
 evening of guides, file copying and batch scripts. I wanted to fix this so it's
@@ -19,14 +21,14 @@ wants to come back without the hassle. Enjoy!
 
 ## What you get
 
-- The essential fixes, already picked for you, so you get smoother frame
+- The essential fixes, already set up for you, so you get smoother frame
   pacing and the memory fix the games need for XIII, XIII-2 and Lightning
   Returns, plus proper graphics options on XIII and XIII-2.
 - Full drop-in mod support. Drop a mod right onto the window, even the big ones
   like the FF XIII HD Project or FF XIII-2 HD, and pick what you want. No
   command prompts, and it backs everything up first.
 - Mouse support for Lightning Returns, since it shipped without any, plus my own
-  engine fixes for its stutter, so busy towns stop dropping to 30 FPS.
+  engine fixes, so its noticeable stutter is gone.
 - Sharper shadows and ambient occlusion for Lightning Returns, drawn in before
   the game's fog and glow, so it keeps its look and just stops looking flat.
   They come with its Fabula-Lous row, and Settings tunes or turns off either.
@@ -60,16 +62,19 @@ take a look when I can:
 
 - The patcher: `%LOCALAPPDATA%\FFXIIITrilogyPatcher\patcher.log`
 - NovaFix: `NovaFix.log` next to the game's exe (XIII: `white_data\prog\win\bin`, XIII-2: `alba_data\prog\win\bin`, LR: the game's main folder)
-- Save Anywhere: `xiii-save-anywhere.log` in `white_data\prog\win\bin\addons\xiii-save-anywhere`
-- LR's own add-ons: each one's `.log` in its folder under `addons` (like `addons\lr-engine-fixes`)
+- ArmyOfOne's own add-ons (Save Anywhere, XIII-2's audio fix, LR's mouse, shadows and engine fixes): each one's `.log` in its folder under `addons` next to NovaFix (like `addons\lr-engine-fixes`)
+
+The patcher's log already hides your Windows user name and Nexus details, but
+give any log a quick skim before posting it since issues are public.
 
 It helps a ton if you tell me what you clicked right before it broke too. And
 if you just want everything undone, open **More** and hit **Back to vanilla**.
 It takes off everything ArmyOfOne installed and moves any other mods sitting
 next to the game's exe into an `ArmyOfOne backup` folder in your game folder, so
 nothing gets lost and you can move one back whenever. Mods packed into the
-game's files by hand stay put, Verify in Steam undoes those. The old `ArmyOfOne.exe ffxiii --revert` still
-works too, it just leaves your other mods where they are.
+game's files by hand stay put, Verify in Steam undoes those. The old
+`ArmyOfOne.exe ffxiii --revert` still works too, it just leaves your other mods
+where they are.
 
 ## Under the hood
 
@@ -83,8 +88,9 @@ For anyone curious about how it all works:
   gets journalled so it can be undone byte for byte
 - Mods that come with their own `.bat` installers get run through the patcher's
   own interpreter against a copy of the game, so a broken script can't mess up
-  your install
-- About 4,000 automated tests, run on every push
+  your install. Any programs the script calls still run on your PC like normal
+  though, so stick to mods from places you trust
+- Automated tests that run on every push
 
 If you want to build it yourself or dig into how each part works, start with
 [docs/building.md](docs/building.md) and the rest of [docs/](docs).
