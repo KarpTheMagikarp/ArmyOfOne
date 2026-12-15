@@ -11,6 +11,8 @@ XIII-2 and Lightning Returns) on Steam.**
   <img src="docs/demo.avif" alt="ArmyOfOne patching Final Fantasy XIII, from the start screen to all patches applied">
 </picture>
 
+**[Watch the demo video on YouTube](https://www.youtube.com/watch?v=aKCYXz3vQlw)**
+
 The Final Fantasy XIII trilogy on Steam unfortunately needs a pile of community
 fixes before it runs the way it should, and setting them up usually means an
 evening of guides, file copying and batch scripts. I wanted to fix this so it's
@@ -60,8 +62,7 @@ take a look when I can:
 
 - The patcher: `%LOCALAPPDATA%\FFXIIITrilogyPatcher\patcher.log`
 - NovaFix: `NovaFix.log` next to the game's exe (XIII: `white_data\prog\win\bin`, XIII-2: `alba_data\prog\win\bin`, LR: the game's main folder)
-- Save Anywhere: `xiii-save-anywhere.log` in `white_data\prog\win\bin\addons\xiii-save-anywhere`
-- LR's own add-ons: each one's `.log` in its folder under `addons` (like `addons\lr-engine-fixes`)
+- ArmyOfOne's own add-ons (Save Anywhere, XIII-2's audio fix, LR's mouse, shadows and engine fixes): each one's `.log` in its folder under `addons` next to NovaFix (like `addons\lr-engine-fixes`)
 
 The patcher's log already hides your Windows user name and Nexus details, but
 give any log a quick skim before posting it since issues are public.
@@ -71,8 +72,9 @@ if you just want everything undone, open **More** and hit **Back to vanilla**.
 It takes off everything ArmyOfOne installed and moves any other mods sitting
 next to the game's exe into an `ArmyOfOne backup` folder in your game folder, so
 nothing gets lost and you can move one back whenever. Mods packed into the
-game's files by hand stay put, Verify in Steam undoes those. The old `ArmyOfOne.exe ffxiii --revert` still
-works too, it just leaves your other mods where they are.
+game's files by hand stay put, Verify in Steam undoes those. The old
+`ArmyOfOne.exe ffxiii --revert` still works too, it just leaves your other mods
+where they are.
 
 ## Under the hood
 
@@ -88,7 +90,7 @@ For anyone curious about how it all works:
   own interpreter against a copy of the game, so a broken script can't mess up
   your install. Any programs the script calls still run on your PC like normal
   though, so stick to mods from places you trust
-- About 4,000 automated tests, run on every push
+- Over 4,000 automated tests, run on every push
 
 If you want to build it yourself or dig into how each part works, start with
 [docs/building.md](docs/building.md) and the rest of [docs/](docs).
