@@ -11,7 +11,9 @@ XIII-2 and Lightning Returns) on Steam.**
   <img src="docs/demo.avif" alt="ArmyOfOne patching Final Fantasy XIII, from the start screen to all patches applied">
 </picture>
 
-Check out the full demo [on YouTube](https://www.youtube.com/watch?v=aKCYXz3vQlw)!
+Check out the full demo on YouTube!
+
+<a href="https://www.youtube.com/watch?v=aKCYXz3vQlw"><img src="https://img.youtube.com/vi/aKCYXz3vQlw/maxresdefault.jpg" alt="ArmyOfOne demo video on YouTube" width="560"></a>
 
 The Final Fantasy XIII trilogy on Steam unfortunately needs a pile of community
 fixes before it runs the way it should, and setting them up usually means an
