@@ -63,6 +63,9 @@ take a look when I can:
 - Save Anywhere: `xiii-save-anywhere.log` in `white_data\prog\win\bin\addons\xiii-save-anywhere`
 - LR's own add-ons: each one's `.log` in its folder under `addons` (like `addons\lr-engine-fixes`)
 
+The patcher's log already hides your Windows user name and Nexus details, but
+give any log a quick skim before posting it since issues are public.
+
 It helps a ton if you tell me what you clicked right before it broke too. And
 if you just want everything undone, open **More** and hit **Back to vanilla**.
 It takes off everything ArmyOfOne installed and moves any other mods sitting
@@ -83,7 +86,8 @@ For anyone curious about how it all works:
   gets journalled so it can be undone byte for byte
 - Mods that come with their own `.bat` installers get run through the patcher's
   own interpreter against a copy of the game, so a broken script can't mess up
-  your install
+  your install. Any programs the script calls still run on your PC like normal
+  though, so stick to mods from places you trust
 - About 4,000 automated tests, run on every push
 
 If you want to build it yourself or dig into how each part works, start with
