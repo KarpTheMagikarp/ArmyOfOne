@@ -11,7 +11,7 @@ XIII-2 and Lightning Returns) on Steam.**
   <img src="docs/demo.avif" alt="ArmyOfOne patching Final Fantasy XIII, from the start screen to all patches applied">
 </picture>
 
-**[Watch the demo video on YouTube](https://www.youtube.com/watch?v=aKCYXz3vQlw)**
+Check out the full demo [on YouTube](https://www.youtube.com/watch?v=aKCYXz3vQlw)!
 
 The Final Fantasy XIII trilogy on Steam unfortunately needs a pile of community
 fixes before it runs the way it should, and setting them up usually means an
@@ -28,7 +28,7 @@ wants to come back without the hassle. Enjoy!
   like the FF XIII HD Project or FF XIII-2 HD, and pick what you want. No
   command prompts, and it backs everything up first.
 - Mouse support for Lightning Returns, since it shipped without any, plus my own
-  engine fixes for its stutter, so busy towns stop dropping to 30 FPS.
+  engine fixes, so its noticeable stutter is gone.
 - Sharper shadows and ambient occlusion for Lightning Returns, drawn in before
   the game's fog and glow, so it keeps its look and just stops looking flat.
   They come with its Fabula-Lous row, and Settings tunes or turns off either.
@@ -90,7 +90,7 @@ For anyone curious about how it all works:
   own interpreter against a copy of the game, so a broken script can't mess up
   your install. Any programs the script calls still run on your PC like normal
   though, so stick to mods from places you trust
-- Over 4,000 automated tests, run on every push
+- Automated tests that run on every push
 
 If you want to build it yourself or dig into how each part works, start with
 [docs/building.md](docs/building.md) and the rest of [docs/](docs).
