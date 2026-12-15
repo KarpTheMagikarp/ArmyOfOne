@@ -9,6 +9,10 @@
 (() => {
   if (!/[?&]demo\b/.test(location.search)) return;
 
+  // the demo sits inside the portfolio and nothing in it scrolls the page, so without this a scroll over it falls
+  // through to the page underneath and drags the whole site along
+  document.documentElement.style.overscrollBehavior = "none";
+
   const STEAM = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\";
   const GAMES = {
     "ff13": { name: "Final Fantasy XIII", folder: "FINAL FANTASY XIII" },
