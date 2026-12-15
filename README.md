@@ -13,7 +13,7 @@ XIII-2 and Lightning Returns) on Steam.**
 
 Check out the full demo on YouTube!
 
-<a href="https://www.youtube.com/watch?v=aKCYXz3vQlw"><img src="docs/video-thumb.jpg" alt="Play the ArmyOfOne demo video on YouTube" width="560"></a>
+<a href="https://www.youtube.com/watch?v=aKCYXz3vQlw"><img src="docs/video-thumb.jpg" alt="Play the ArmyOfOne demo video on YouTube"></a>
 
 The Final Fantasy XIII trilogy on Steam unfortunately needs a pile of community
 fixes before it runs the way it should, and setting them up usually means an
