@@ -1544,3 +1544,31 @@ def test_a_stop_mid_batch_ends_the_tools_and_starts_no_more(side):
     assert time.monotonic() - began < 15, "a Stop waited on the tools to finish"
     started = [k for k, v in timeline(root).items() if "start" in v]
     assert len(started) <= 4, f"{len(started)} started after the Stop"
+
+
+def test_wine_command_translates_only_absolute_archive_arguments(monkeypatch):
+    monkeypatch.setenv("ARMYOFONE_WINE", "/opt/Proton 11/files/bin/wine")
+    monkeypatch.setattr(shutil, "which", lambda name: name)
+    exe = "/mods/SupportFiles/ff13tool.exe"
+    assert hd_runner._wine_command([exe, "/s", "/My Games/filelist.bin", r"zone\z.bin"]) == [
+        "/opt/Proton 11/files/bin/wine", exe, "/s", r"Z:\My Games\filelist.bin", r"zone\z.bin"]
+
+
+def test_missing_wine_has_an_actionable_message(monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    with pytest.raises(FileNotFoundError, match="ARMYOFONE_WINE"):
+        hd_runner._wine_command(["/mods/SupportFiles/ff13tool.exe"])
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Wine launcher")
+def test_wine_keeps_diagnostics_without_waiting_for_service_pipes(tmp_path, monkeypatch):
+    exe = tmp_path / "example.exe"
+    exe.write_bytes(b"MZ")
+    wine = tmp_path / "fake wine"
+    wine.write_text('#!/bin/sh\ntest -f /dev/stderr || exit 2\necho "$WINEPREFIX" >&2\necho done\n')
+    wine.chmod(0o755)
+    monkeypatch.setenv("ARMYOFONE_WINE", str(wine))
+    monkeypatch.setenv("ARMYOFONE_WINEPREFIX", "/tmp/hd prefix")
+    lines = []
+    assert hd_runner._spawn([str(exe)], tmp_path, lambda *args: lines.append(args)) == 0
+    assert lines == [("done", hd_runner.OUT), ("/tmp/hd prefix", hd_runner.ERR)]

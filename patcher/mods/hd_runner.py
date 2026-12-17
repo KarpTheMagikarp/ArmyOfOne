@@ -25,10 +25,12 @@ data file. That can't make an untrusted mod safe, but a doctored Data/ file
 can't turn this into running something else.
 """
 
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -378,6 +380,19 @@ def _end(process) -> None:
         process.kill()
 
 
+def _wine_command(command: list) -> list:
+    """Keep the original cwd and argument boundaries for the HD tools."""
+    wine = shutil.which(os.environ.get("ARMYOFONE_WINE") or "wine")
+    if not wine:
+        raise FileNotFoundError("The HD pack's Windows tools need Wine. Install Wine or set "
+                                "ARMYOFONE_WINE to the full path of its wine executable.")
+    # Wine opens a Unix executable path, but ff13tool reads its archive
+    # arguments as Windows paths. Relative paths already use backslashes.
+    args = ["Z:" + arg.replace("/", "\\") if arg.startswith("/") and "/" in arg[1:] else arg
+            for arg in command[1:]]
+    return [wine, command[0], *args]
+
+
 def _spawn(command: list, cwd: Path, on_line=None, cancel=None, label: str = "",
            limit: int = 0) -> int:
     """
@@ -387,6 +402,29 @@ def _spawn(command: list, cwd: Path, on_line=None, cancel=None, label: str = "",
     limit is the same call made on a clock, so only give it to tools whose
     output is still in the mod folder when they're ended.
     """
+    if sys.platform == "linux" and Path(command[0]).suffix.lower() == ".exe":
+        # A native wrapper can also bear the original tool name.
+        with Path(command[0]).open("rb") as program:
+            if program.read(2) == b"MZ":
+                command = _wine_command(command)
+                # Wine services may inherit stderr long after the actual tool
+                # exits. A pipe reader would block forever waiting for EOF.
+                env = dict(os.environ)
+                env.setdefault("WINEDEBUG", "-all")
+                if env.get("ARMYOFONE_WINEPREFIX"):
+                    env["WINEPREFIX"] = env["ARMYOFONE_WINEPREFIX"]
+                with tempfile.TemporaryFile() as errors:
+                    code = _run_process(command, cwd, on_line, cancel, label, limit, errors, env)
+                    if on_line:
+                        size = os.fstat(errors.fileno()).st_size
+                        diagnostic = os.pread(errors.fileno(), size, 0)
+                        for line in diagnostic.decode(errors="replace").splitlines():
+                            on_line(line, ERR)
+                    return code
+    return _run_process(command, cwd, on_line, cancel, label, limit)
+
+
+def _run_process(command, cwd, on_line, cancel, label, limit, stderr=subprocess.PIPE, env=None):
     creation = 0
     if sys.platform == "win32":
         # no console window. these are console programs and every one of them
@@ -396,7 +434,7 @@ def _spawn(command: list, cwd: Path, on_line=None, cancel=None, label: str = "",
 
     process = subprocess.Popen(
         command, cwd=str(cwd), stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+        stderr=stderr, env=env, stdin=subprocess.DEVNULL,
         bufsize=1, text=True, errors="replace", creationflags=creation,
     )
 
@@ -409,7 +447,7 @@ def _spawn(command: list, cwd: Path, on_line=None, cancel=None, label: str = "",
             pass
 
     readers = [threading.Thread(target=pump, args=(pipe, stream), daemon=True)
-               for pipe, stream in ((process.stdout, OUT), (process.stderr, ERR))]
+               for pipe, stream in ((process.stdout, OUT), (process.stderr, ERR)) if pipe is not None]
     for reader in readers:
         reader.start()
 

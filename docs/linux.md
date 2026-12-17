@@ -22,8 +22,30 @@ Run the patcher on the Linux desktop. Steam still runs the games through Proton.
 Check for a fresh `NovaFix.log` beside the game executable after launch.
 If the game fails to start, revert the patches and restore your original
 launch options. The Windows crash monitor and automatic 4GB rollback are
-unavailable on Linux. Windows-only mod installers and Nexus protocol
-registration are also outside this build's scope.
+unavailable on Linux. Download Nexus archives manually. This build does
+not register the Nexus protocol.
+
+## Optional HD packs
+
+For HD Fonts & GUI, add `version` to the game's overrides. For example,
+XIII with the shader compiler and fonts uses
+`WINEDLLOVERRIDES="d3d9,dinput8,d3dcompiler_47,version=n,b" %command%`.
+
+The HD texture packs for XIII and XIII-2 run Windows programs from the
+download. Use only a trusted copy. Extract the full standalone pack to a
+writable folder and keep it there for later changes. ArmyOfOne uses
+`wine` on PATH. To use the Wine executable from a native Steam installation
+instead, start ArmyOfOne like this, adjusting the Proton version as needed.
+
+    export ARMYOFONE_WINE="$HOME/.local/share/Steam/steamapps/common/Proton 11.0/files/bin/wine"
+    export ARMYOFONE_WINEPREFIX="$HOME/.local/share/ArmyOfOne/hd-wine"
+    mkdir -p "$ARMYOFONE_WINEPREFIX"
+    ./ArmyOfOne
+
+The separate prefix keeps the tools' Wine settings out of your game
+prefixes. It does not sandbox the tools. Keep the game closed until the
+installation finishes. If you also use HD Models Plus for XIII, install it
+first and leave playable characters out of the texture pack selection.
 
 ## Fabula-Lous Shader on Proton
 
