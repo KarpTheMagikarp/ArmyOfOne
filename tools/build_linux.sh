@@ -16,6 +16,7 @@ python3 "$app/tools/build_ui_manifest.py"
 rm "$app/tools/build_ui_manifest.py"
 rmdir "$app/tools"
 install -m 755 tools/ArmyOfOne "$app/ArmyOfOne"
+install -m 755 tools/install_shader_compiler.sh "$app/"
 cp docs/linux.md "$app/README.md"
 python3 -m pip install --no-compile --target "$app/vendor" -r requirements.txt
 rm -rf "$app/vendor/bin"

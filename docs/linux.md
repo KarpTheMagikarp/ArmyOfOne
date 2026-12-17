@@ -25,6 +25,28 @@ launch options. The Windows crash monitor and automatic 4GB rollback are
 unavailable on Linux. Windows-only mod installers and Nexus protocol
 registration are also outside this build's scope.
 
+## Fabula-Lous Shader on Proton
+
+If the game opens but the picture is unchanged, check `ReShade/ReShade.log`
+beside the game executable. On Proton 11, Wine's compiler can report
+`E5002` for all three effects. With the game closed, use the optional helper
+from the extracted archive. For example, for XIII in the default Steam library
+run the following command.
+
+    ./install_shader_compiler.sh "$HOME/.local/share/Steam/steamapps/common/FINAL FANTASY XIII/white_data/prog/win/bin"
+
+For XIII-2 use the folder containing `ffxiii2img.exe`, and for Lightning
+Returns use the one containing `LRFF13.exe`. The helper needs `curl` and
+`cabextract`. It downloads the 32-bit compiler from Microsoft's SDK, checks
+its SHA-256 and leaves any existing copy alone.
+
+Add `d3dcompiler_47` to the override list above. For example, XIII uses
+`WINEDLLOVERRIDES="d3d9,dinput8,d3dcompiler_47=n,b" %command%`.
+Restart the game and check the new log for successful compilation of
+SMAA, LumaSharpen and FabulaLous. The helper is separate from Apply.
+To undo it, remove only the `d3dcompiler_47.dll` it added beside the game
+executable and remove its override.
+
 ## Desktop requirements
 
 Use Python 3.10 or newer with PyGObject, GTK 3 and WebKit2GTK 4.1, plus
