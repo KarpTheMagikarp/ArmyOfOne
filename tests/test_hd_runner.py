@@ -1565,10 +1565,11 @@ def test_wine_keeps_diagnostics_without_waiting_for_service_pipes(tmp_path, monk
     exe = tmp_path / "example.exe"
     exe.write_bytes(b"MZ")
     wine = tmp_path / "fake wine"
-    wine.write_text('#!/bin/sh\ntest -f /dev/stderr || exit 2\necho "$WINEPREFIX" >&2\necho done\n')
+    wine.write_text('#!/bin/sh\ntest -f /dev/stderr || exit 2\necho "ntsync: up and running." >&2\necho "$WINEPREFIX" >&2\necho done\n')
     wine.chmod(0o755)
     monkeypatch.setenv("ARMYOFONE_WINE", str(wine))
     monkeypatch.setenv("ARMYOFONE_WINEPREFIX", "/tmp/hd prefix")
     lines = []
     assert hd_runner._spawn([str(exe)], tmp_path, lambda *args: lines.append(args)) == 0
-    assert lines == [("done", hd_runner.OUT), ("/tmp/hd prefix", hd_runner.ERR)]
+    assert lines == [("done", hd_runner.OUT), ("ntsync: up and running.", hd_runner.OUT),
+                     ("/tmp/hd prefix", hd_runner.ERR)]

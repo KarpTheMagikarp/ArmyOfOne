@@ -419,7 +419,9 @@ def _spawn(command: list, cwd: Path, on_line=None, cancel=None, label: str = "",
                         size = os.fstat(errors.fileno()).st_size
                         diagnostic = os.pread(errors.fileno(), size, 0)
                         for line in diagnostic.decode(errors="replace").splitlines():
-                            on_line(line, ERR)
+                            # A zero count plus stderr means a failed texture.
+                            # Proton's startup banner is not a tool diagnostic.
+                            on_line(line, OUT if line == "ntsync: up and running." else ERR)
                     return code
     return _run_process(command, cwd, on_line, cancel, label, limit)
 
