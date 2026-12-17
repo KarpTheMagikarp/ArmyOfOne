@@ -97,6 +97,10 @@ def write_atomic(target_path: Path, data: bytes, durable: bool = False) -> None:
                 os.fsync(handle.fileno())
         else:
             tmp_path.write_bytes(data)
+        # A fresh temp file loses Steam's execute bits on Linux, even on
+        # Revert. Keep ordinary permissions without copying setuid/setgid.
+        if sys.platform == "linux" and target_path.is_file():
+            tmp_path.chmod(target_path.stat().st_mode & 0o777)
         # windows refuses a replace over a read-only file outright, and mods
         # unpacked by tools that keep archive attributes arrive that way. Then
         # patient, since antivirus scanning the temp just written holds the

@@ -208,3 +208,13 @@ def test_an_expected_digest_is_checked_even_when_hashing_was_turned_off(tmp_path
     with pytest.raises(fileops.CopyRefused):
         fileops.stage_copy(source, tmp_path / "out.bin", expect="0" * 64, hashed=False)
     assert not list(tmp_path.glob("out.bin*"))
+
+
+@pytest.mark.skipif(fileops.sys.platform != "linux", reason="POSIX mode bits")
+def test_steam_executable_keeps_permissions_on_patch_and_restore(tmp_path):
+    target = tmp_path / "game.exe"
+    target.write_bytes(b"game")
+    target.chmod(0o750)
+    for data in (b"patched", b"game"):
+        write_atomic(target, data)
+        assert target.stat().st_mode & 0o777 == 0o750
