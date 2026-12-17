@@ -89,9 +89,9 @@ For anyone curious about how it all works:
 - It reads and writes the games' packed archive format itself, and every change
   gets journalled so it can be undone byte for byte
 - Mods that come with their own `.bat` installers get run through the patcher's
-  own interpreter against a copy of the game, so a broken script can't mess up
-  your install. Any programs the script calls still run on your PC like normal
-  though, so stick to mods from places you trust
+  own interpreter against a read-only view of the game, so a broken script can't
+  mess up your install. Any programs the script calls still run on your PC like
+  normal though, so stick to mods from places you trust
 - Automated tests that run on every push
 
 If you want to build it yourself or dig into how each part works, start with
