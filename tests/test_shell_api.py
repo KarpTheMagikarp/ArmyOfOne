@@ -1069,3 +1069,21 @@ def test_back_to_vanilla_says_what_its_waiting_on(shell):
     api = shell.Api()
     api._side_writes = 1
     assert "writing to the game's folder" in api.back_to_vanilla("ff13", True)["error"]
+
+
+def test_linux_launch_uses_steam_uri(shell, monkeypatch):
+    from unittest.mock import Mock
+
+    api = shell.Api()
+    patcher = Mock()
+    patcher.steam_app_id.return_value = "292120"
+    patcher.game_executable.return_value = None
+    api._patcher = lambda: patcher
+    api._silence_launcher = Mock()
+    monkeypatch.setattr(shell.sys, "platform", "linux")
+    run = Mock()
+    monkeypatch.setattr(shell.subprocess, "run", run)
+    assert api.launch_game("ff13")["via"] == "steam"
+    run.assert_called_once_with(["xdg-open", "steam://rungameid/292120"], check=True)
+    run.side_effect = shell.subprocess.CalledProcessError(1, "xdg-open")
+    assert not api.launch_game("ff13")["ok"]
