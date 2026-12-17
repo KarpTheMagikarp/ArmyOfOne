@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""Linux entry point. Keep system PyGObject available alongside bundled modules."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "vendor"))
+
+if len(sys.argv) > 1 and sys.argv[1] in ("ffxiii", "ffxiii2", "ffxiii3"):
+    from main import main
+else:
+    from shell import main
+
+main()
