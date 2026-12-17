@@ -14,6 +14,7 @@ because configparser drops comments and reorders sections.
 
 import json
 import re
+import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -873,7 +874,9 @@ MENU_DEFAULTS = {"OverlayHotkey": ("F10",), "AlternateOverlayHotkey": ("Grave",)
 # the add-ons NovaFix lists as the game starts: on the first launch that finds
 # them and whenever they change, not every time. 1.0.2 made every launch its
 # default; ReadChoice takes an older build's 2 as EveryLaunch too
-POPUP_KEYS = {"LoadedModulesNotificationMode": "WhenChanged"}
+# On Proton 11 this popup can hold XIII on a black screen before its
+# opening movie. Keep the existing first-look and undo rules for user edits.
+POPUP_KEYS = {"LoadedModulesNotificationMode": "Never" if sys.platform == "linux" else "WhenChanged"}
 POPUP_DEFAULTS = {"LoadedModulesNotificationMode": ("EveryLaunch", "2")}
 
 # what Apply sets in NovaFix.ini, a group at a time: once, and only while

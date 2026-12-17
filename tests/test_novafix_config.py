@@ -4,12 +4,14 @@ the user changed in our UI.
 """
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
 
 from patcher import novafix_config as cfg
 
+EXPECTED_POPUP = "Never" if sys.platform == "linux" else "WhenChanged"
 REPO = Path(__file__).resolve().parent.parent
 
 REAL_SHAPE = """\
@@ -868,17 +870,16 @@ def test_a_marker_that_cant_be_read_stays_for_the_next_revert(tmp_path, monkeypa
     assert (store / cfg.QUIETED).exists()
 
 
-def test_novafixs_add_on_popup_goes_to_every_launch(tmp_path):
+def test_novafix_add_on_popup_gets_the_platform_default(tmp_path):
     """
-    NovaFix 1.0.2 lists the add-ons it loaded on every launch, and once is
-    enough: the first time it finds them, and again only when they change
+    Windows shows the popup on changes. On Proton it can block startup.
     """
     path = tmp_path / "NovaFix.ini"
     path.write_bytes((INPUT_AS_NOVAFIX_WRITES_IT + "\n" + POPUP_AS_NOVAFIX_WRITES_IT)
                      .replace("\n", "\r\n").encode())
     assert cfg.first_look(tmp_path, ".", tmp_path / "undo")
     # in place, under the line saying what it takes
-    assert ("; Never | WhenChanged | EveryLaunch\r\nLoadedModulesNotificationMode=WhenChanged\r\n"
+    assert (f"; Never | WhenChanged | EveryLaunch\r\nLoadedModulesNotificationMode={EXPECTED_POPUP}\r\n"
             in path.read_bytes().decode())
     assert not cfg.first_look(tmp_path, ".", tmp_path / "undo")
 
@@ -886,7 +887,7 @@ def test_novafixs_add_on_popup_goes_to_every_launch(tmp_path):
 @pytest.mark.parametrize("theirs, after", [
     ("Never", "Never"), ("WhenChanged", "WhenChanged"), ("1", "1"),
     # an older build's number for EveryLaunch, and any case, read as ReadChoice reads them
-    ("2", "WhenChanged"), ("everylaunch", "WhenChanged"),
+    ("2", EXPECTED_POPUP), ("everylaunch", EXPECTED_POPUP),
 ])
 def test_a_popup_somebody_set_stays_theirs(tmp_path, theirs, after):
     path = tmp_path / "NovaFix.ini"
@@ -904,7 +905,7 @@ def test_a_game_patched_before_the_popup_still_gets_its_look(tmp_path):
     assert cfg.first_look(tmp_path, ".", store)
     values = cfg.read(path)
     assert values["Input"]["OverlayHotkey"] == "F10"
-    assert values["Performance"]["LoadedModulesNotificationMode"] == "WhenChanged"
+    assert values["Performance"]["LoadedModulesNotificationMode"] == EXPECTED_POPUP
 
 
 def test_revert_puts_the_popup_back_unless_somebody_changed_it(tmp_path):
@@ -916,9 +917,10 @@ def test_revert_puts_the_popup_back_unless_somebody_changed_it(tmp_path):
     assert not (store / cfg.POPPED).exists()
 
     assert cfg.first_look(tmp_path, ".", store)
-    cfg.write(path, {"Performance": {"LoadedModulesNotificationMode": "Never"}})
+    other = "WhenChanged" if EXPECTED_POPUP == "Never" else "Never"
+    cfg.write(path, {"Performance": {"LoadedModulesNotificationMode": other}})
     cfg.put_back(tmp_path, ".", store)
-    assert cfg.read(path)["Performance"]["LoadedModulesNotificationMode"] == "Never"
+    assert cfg.read(path)["Performance"]["LoadedModulesNotificationMode"] == other
 
 
 def test_revert_takes_away_a_file_an_older_look_made_and_the_popup_went_in_since(tmp_path):
@@ -943,7 +945,7 @@ def test_the_users_own_novafix_after_an_older_revert_keeps_its_popup(tmp_path):
     assert cfg.looked_at(store, cfg.POPPED) is None
     # ours put on since starts over, both
     assert cfg.first_look(tmp_path, ".", store, current_dll=lambda: "cd" * 32)
-    assert cfg.read(path)["Performance"]["LoadedModulesNotificationMode"] == "WhenChanged"
+    assert cfg.read(path)["Performance"]["LoadedModulesNotificationMode"] == EXPECTED_POPUP
     assert cfg.read(path)["Input"]["OverlayHotkey"] == "F8"
 
 
@@ -972,7 +974,7 @@ def test_a_popup_marker_that_isnt_json_doesnt_hold_revert_up(tmp_path):
     (store / cfg.POPPED).write_bytes(b"{not json")
     assert cfg.put_back(tmp_path, ".", store)
     assert cfg.read(path)["Input"]["OverlayHotkey"] == "F10"
-    assert cfg.read(path)["Performance"]["LoadedModulesNotificationMode"] == "WhenChanged"
+    assert cfg.read(path)["Performance"]["LoadedModulesNotificationMode"] == EXPECTED_POPUP
     assert not (store / cfg.POPPED).exists() and not (store / cfg.QUIETED).exists()
 
 
@@ -1003,8 +1005,8 @@ def test_a_utf16_novafix_ini_gets_its_look_in_utf16(tmp_path):
     raw = path.read_bytes()
     assert raw.startswith(b"\xff\xfe")
     text = raw[2:].decode("utf-16-le")
-    assert "OverlayHotkey=F8\r\n" in text and "LoadedModulesNotificationMode=WhenChanged\r\n" in text
-    assert cfg.profile(path)["performance"]["loadedmodulesnotificationmode"] == "WhenChanged"
+    assert "OverlayHotkey=F8\r\n" in text and f"LoadedModulesNotificationMode={EXPECTED_POPUP}\r\n" in text
+    assert cfg.profile(path)["performance"]["loadedmodulesnotificationmode"] == EXPECTED_POPUP
 
 
 def test_a_renderer_picked_while_dxvk_comes_off_stays_picked(tmp_path, monkeypatch):
@@ -1042,7 +1044,7 @@ def test_a_renderer_picked_while_dxvk_comes_off_stays_picked(tmp_path, monkeypat
             job.join(timeout=10)
             assert not job.is_alive()
         assert real(path)["performance"]["d3d9backend"] == "System"
-        assert real(path)["performance"]["loadedmodulesnotificationmode"] == "WhenChanged"
+        assert real(path)["performance"]["loadedmodulesnotificationmode"] == EXPECTED_POPUP
 
 
 def test_what_the_first_look_writes_is_what_the_shipped_novafix_reads():
@@ -1257,7 +1259,7 @@ def test_a_game_the_old_popup_group_set_to_every_launch_comes_down_to_when_chang
     (store / OLD_POPPED).write_text(
         '{"wrote": true, "was": {"LoadedModulesNotificationMode": "WhenChanged"}, "made": false}')
     assert cfg.first_look(tmp_path, ".", store)
-    assert cfg.read(path)["Performance"]["LoadedModulesNotificationMode"] == "WhenChanged"
+    assert cfg.read(path)["Performance"]["LoadedModulesNotificationMode"] == EXPECTED_POPUP
     assert not (store / OLD_POPPED).exists()
     # back to what it was before the old group, on a 1.0.1 that wrote WhenChanged
     cfg.write(path, {"Performance": {"LoadedModulesNotificationMode": "WhenChanged"}})
