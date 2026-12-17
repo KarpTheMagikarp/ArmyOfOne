@@ -195,6 +195,16 @@ def steam_roots() -> list[Path]:
     a 64-bit python gets redirected away from it. HKCU\\Software\\Valve isn't
     redirected.
     """
+    if sys.platform == "linux":
+        home = Path.home()
+        data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share")
+        candidates = [
+            data / "Steam", home / ".local/share/Steam",
+            home / ".steam/steam", home / ".steam/root",
+            home / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+        ]
+        # Steam's aliases often point at the same library.
+        return list(dict.fromkeys(p.resolve() for p in candidates if p.is_dir()))
     if sys.platform != "win32":
         return []
 
@@ -233,8 +243,7 @@ def steam_roots() -> list[Path]:
 
 def default_steam_library_vdf_path() -> Path | None:
     """
-    finds the default libraryfolders.vdf on this machine. windows-only,
-    these games don't run anywhere else. returns None if steam can't be
+    finds the default libraryfolders.vdf on this machine. returns None if steam can't be
     found so callers can fall back to asking the user to browse for it
     manually.
     """

@@ -2556,13 +2556,18 @@ class Api:
             if self._log:
                 self._log.exception("couldn't set the game's GPU preference")
 
-        plan = launch.plan(app_id, target, windows=sys.platform == "win32")
+        plan = launch.plan(app_id, target)
 
         if plan.route == launch.STEAM:
             self._silence_launcher(game_id)
             try:
-                os.startfile(f"steam://rungameid/{plan.app_id}")     # noqa: S606
-            except OSError as e:
+                uri = f"steam://rungameid/{plan.app_id}"
+                if sys.platform == "win32":
+                    os.startfile(uri)
+                else:
+                    # Steam selects the game's configured Proton version and prefix.
+                    subprocess.run(["xdg-open", uri], check=True)
+            except (OSError, subprocess.CalledProcessError) as e:
                 return {"ok": False, "error": f"couldn't reach Steam: {e}"}
             if self._log:
                 self._log.info("launched %s through steam (%s)", plan.app_id, plan.why)

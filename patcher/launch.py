@@ -27,14 +27,14 @@ class Plan:
     why: str = ""
 
 
-def plan(app_id: str | None, executable: Path | None, windows: bool) -> Plan:
+def plan(app_id: str | None, executable: Path | None) -> Plan:
     """
     which route to take. An appid means Steam, no second condition. "No CEG
     wrapper" has been read as "can launch direct" twice, and both times a real
     install got Application load error 3:0000065432. Pure and tested, since
     these cases can't be reproduced off Windows.
     """
-    if not windows or not app_id:
+    if not app_id:
         return Plan(DIRECT, app_id, executable, "nothing for steam to launch")
     return Plan(STEAM, app_id, executable, "steam app, steam has to start it")
 
