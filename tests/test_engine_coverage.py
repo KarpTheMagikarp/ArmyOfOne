@@ -754,17 +754,16 @@ def test_an_appid_means_steam_and_there_is_no_second_condition():
     from patcher import launch
 
     exe = P("E:/g/white_data/prog/win/bin/ffxiiiimg.exe")
-    assert launch.plan("292120", exe, windows=True).route == launch.STEAM
-    assert launch.plan("292140", exe, windows=True).route == launch.STEAM
-    assert launch.plan("345350", None, windows=True).route == launch.STEAM
+    assert launch.plan("292120", exe).route == launch.STEAM
+    assert launch.plan("292140", exe).route == launch.STEAM
+    assert launch.plan("345350", None).route == launch.STEAM
     # no appid is the one and only direct case
-    assert launch.plan(None, exe, windows=True).route == launch.DIRECT
-    assert launch.plan("292120", exe, windows=False).route == launch.DIRECT
+    assert launch.plan(None, exe).route == launch.DIRECT
 
     # nothing about the executable may re-enter the decision. this is the guard
     # that fails the next time somebody reaches for the same idea.
     assert list(inspect.signature(launch.plan).parameters) == [
-        "app_id", "executable", "windows"]
+        "app_id", "executable"]
 
     src = (Path(__file__).resolve().parent.parent / "patcher" / "launch.py").read_text(encoding="utf-8")
     body = src[src.index("def plan("):src.index("def shows_launcher(")]
@@ -805,7 +804,7 @@ def test_nothing_reads_the_executable_to_decide_how_to_launch(tmp_path):
     shell_src = (Path(__file__).resolve().parent.parent / "shell.py").read_text(encoding="utf-8")
     body = shell_src[shell_src.index("    def launch_game("):shell_src.index("    def _silence_launcher(")]
     assert "executable_has_ceg" not in body
-    assert "launch.plan(app_id, target, windows=sys.platform == \"win32\")" in body
+    assert "launch.plan(app_id, target)" in body
 
     # and the build table is untouched, because the 4GB guard still needs it
     assert identify_xiii_build(synthetic_xiii(*COMMUNITY))["safe_to_edit"] is True

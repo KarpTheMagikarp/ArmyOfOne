@@ -80,7 +80,7 @@ def test_a_dead_internet_explorer_window_says_webview2_instead():
     assert "opening_size_at(screen, _work_scale)" in source
 
 
-def test_a_second_launch_brings_the_open_window_forward_instead():
+def test_a_second_launch_keeps_the_open_window(monkeypatch, tmp_path):
     """
     two windows applying to one game at once each rewrote the record of what
     was set aside without the other's, and Revert forgot a player's own dll
@@ -91,5 +91,9 @@ def test_a_second_launch_brings_the_open_window_forward_instead():
     main = source[source.index("\ndef main()"):]
     # after the CLI branch, so downloads and commands still get through
     assert main.index("return cli_main()") < main.index("if already_open():") < main.index("import webview")
-    if os.name != "nt":
+    if shell.sys.platform == "linux":
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+        monkeypatch.setattr(shell, "_instance", [])
         assert shell.already_open() is False
+        assert shell.already_open() is True
+        shell._instance.pop().close()

@@ -116,6 +116,14 @@ def test_find_install_for_game_rejects_unknown_game_id(tmp_path: Path):
         pass
 
 
-def test_default_steam_library_vdf_path_returns_none_off_windows():
-    if sys.platform != "win32":
-        assert default_steam_library_vdf_path() is None
+def test_linux_steam_locations(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    assert default_steam_library_vdf_path() is None
+    for root in (".var/app/com.valvesoftware.Steam/.local/share/Steam",
+                 ".steam/root", ".steam/steam", ".local/share/Steam", "data/Steam"):
+        vdf = tmp_path / root / "steamapps/libraryfolders.vdf"
+        vdf.parent.mkdir(parents=True)
+        vdf.touch()
+        assert default_steam_library_vdf_path() == vdf.resolve()

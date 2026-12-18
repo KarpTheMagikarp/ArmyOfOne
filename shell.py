@@ -1,5 +1,5 @@
 """
-the desktop window: pywebview + WebView2 around ui/index.html, with the Api
+the desktop window: pywebview + WebView2 or WebKitGTK around ui/index.html, with the Api
 the page calls into, and a small localhost server for the UI's files.
 
     python shell.py
@@ -639,6 +639,20 @@ def already_open() -> bool:
     game clobbered each other's backup records. Downloads and commands take
     the CLI path before this, so they still reach the open window's data.
     """
+    if sys.platform == "linux":
+        import fcntl
+        from patcher.paths import persistent_data_root
+
+        folder = persistent_data_root()
+        folder.mkdir(parents=True, exist_ok=True)
+        lock = (folder / "window.lock").open("a")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.close()
+            return True
+        _instance.append(lock)  # released by the OS even on an unclean exit
+        return False
     if os.name != "nt":
         return False
     try:
@@ -2556,13 +2570,18 @@ class Api:
             if self._log:
                 self._log.exception("couldn't set the game's GPU preference")
 
-        plan = launch.plan(app_id, target, windows=sys.platform == "win32")
+        plan = launch.plan(app_id, target)
 
         if plan.route == launch.STEAM:
             self._silence_launcher(game_id)
             try:
-                os.startfile(f"steam://rungameid/{plan.app_id}")     # noqa: S606
-            except OSError as e:
+                uri = f"steam://rungameid/{plan.app_id}"
+                if sys.platform == "win32":
+                    os.startfile(uri)
+                else:
+                    # Steam selects the game's configured Proton version and prefix.
+                    subprocess.run(["xdg-open", uri], check=True)
+            except (OSError, subprocess.CalledProcessError) as e:
                 return {"ok": False, "error": f"couldn't reach Steam: {e}"}
             if self._log:
                 self._log.info("launched %s through steam (%s)", plan.app_id, plan.why)
@@ -3107,12 +3126,16 @@ def main() -> None:
     args = ap.parse_args()
 
     if already_open():
-        print("already open: brought that window forward instead")
+        print("ArmyOfOne is already open")
         return
 
     mode = "gpu" if args.gpu else "software" if args.no_gpu else "default"
-    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = browser_args(mode)
-    print(f"webview args ({mode}): {os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS']}")
+    if sys.platform == "linux":
+        if args.no_gpu:
+            os.environ["WEBKIT_DISABLE_COMPOSITING_MODE"] = "1"
+    else:
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = browser_args(mode)
+        print(f"webview args ({mode}): {os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS']}")
 
     # before pywebview, whose first window loads pythonnet's .NET assemblies.
     # A release zip extracted by Explorer marks every one of them as
@@ -3240,7 +3263,7 @@ def main() -> None:
     try:
         webview.start(
             ready,
-            gui="edgechromium",   # be explicit, do not let it fall back to mshtml
+            gui="gtk" if sys.platform == "linux" else "edgechromium",
             debug=args.debug,     # devtools costs frames, so it is opt in now
             private_mode=False,
             storage_path=cache_dir(),

@@ -14,7 +14,32 @@ permissions:
   contents: write
 
 jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: tools/build_linux.sh
+      - name: Smoke test extracted archive
+        run: |
+          tar xzf dist/ArmyOfOne-linux.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/ArmyOfOne"
+          PYTHONPATH=vendor python3 -c 'import webview, websocket'
+          ./ArmyOfOne --doctor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArmyOfOne-linux
+          path: dist/ArmyOfOne-linux.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
   build-windows:
+    needs: build-linux
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -93,6 +118,11 @@ jobs:
           path: ArmyOfOne-windows.zip
           retention-days: 7
 
+      - if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/download-artifact@v4
+        with:
+          name: ArmyOfOne-linux
+
       # pinned to a commit: a third-party action with write access to releases
       # shouldn't move under us when its v2 tag does. A tag pushed, not a manual
       # run that happens to be pointed at one
@@ -101,6 +131,7 @@ jobs:
         with:
           files: |
             ArmyOfOne-windows.zip
+            ArmyOfOne-linux.tar.gz
             manifests/*.json
           # a release made on the site already has its notes, so these go under
           # them rather than over them
@@ -111,7 +142,10 @@ jobs:
 
             ---
 
-            Extract the zip anywhere and run `ArmyOfOne.exe`. Extract it first:
+            For Linux (experimental), extract `ArmyOfOne-linux.tar.gz`, see
+            `README.md` inside for Proton launch options and run `./ArmyOfOne`.
+
+            On Windows, extract the zip anywhere and run `ArmyOfOne.exe`. Extract it first:
             run from inside the zip, the exe can't find the rest of itself.
 
             64-bit Windows 10 (1803 or later) or Windows 11.

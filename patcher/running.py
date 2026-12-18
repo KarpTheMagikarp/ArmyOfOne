@@ -46,6 +46,24 @@ class _Entry(ctypes.Structure):
     ]
 
 
+def _proton_processes(proc: Path):
+    # Wine presents the Windows path in argv[0]. /proc/PID/exe points to
+    # Wine itself and the kernel truncates comm to 15 bytes.
+    for entry in proc.glob("[0-9]*"):
+        try:
+            with (entry / "cmdline").open("rb") as stream:
+                argv = stream.read(8192).decode(errors="replace").split("\0")
+        except OSError:
+            continue  # process exited or belongs to another user
+        for arg in argv[:2]:
+            name = arg.replace("\\", "/").rsplit("/", 1)[-1].lower()
+            if name.endswith(".exe"):
+                yield int(entry.name), name
+                break
+            if name not in ("wine", "wine64", "wine-preloader", "wine64-preloader"):
+                break
+
+
 def processes() -> list:
     """
     (pid, exe name lowercased) for every running process, empty when we
@@ -54,6 +72,8 @@ def processes() -> list:
     Toolhelp rather than tasklist: no subprocess, no console window to
     suppress, no output to parse in whatever codepage the machine is set to.
     """
+    if sys.platform == "linux":
+        return list(_proton_processes(Path("/proc")))
     if sys.platform != "win32":
         return []
 
