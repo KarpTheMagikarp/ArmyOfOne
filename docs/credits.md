@@ -46,6 +46,19 @@ same job without running them:
 - **FluffyQuack's ff13tool** and **Nova Chrysalia's** `.nccp` code patch
   format are followed by the Mods drawer's sandbox and `patcher/mods/nccp.py`.
 
+## Works alongside
+
+- **dendonflo**: [Savior's Patch](https://www.nexusmods.com/lightningreturnsfinalfantasy13/mods/36)
+  (GPL-3.0). Earlier versions offered it as an optional download from its
+  Nexus page. It isn't offered anymore since LR Engine Fixes covers the same
+  stutter, but if you install it yourself, its settings show up in the
+  Settings tab (key names and ranges from its source) and the LR add-ons step
+  aside for anything it already handles. Also HD Fonts and GUI for all three
+  games ([XIII](https://www.nexusmods.com/finalfantasy13/mods/67),
+  [XIII-2](https://www.nexusmods.com/finalfantasyxiii2/mods/40),
+  [LR](https://www.nexusmods.com/lightningreturnsfinalfantasy13/mods/33)),
+  always the user's own download.
+
 ## Pointed the way
 
 - **cyanea-bt**: the XIII-2 audio fix (`addon-src/xiii2-audio`) is our own,

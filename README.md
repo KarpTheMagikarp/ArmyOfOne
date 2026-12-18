@@ -1,6 +1,6 @@
 <img src="docs/banner.jpg" alt="ArmyOfOne" width="100%">
 
-**One-click fixes and mod manager for the Final Fantasy XIII trilogy (XIII,
+**All-in-one fixes and mod manager for the Final Fantasy XIII trilogy (XIII,
 XIII-2 and Lightning Returns) on Steam.**
 
 [![Downloads](https://img.shields.io/github/downloads/KarpTheMagikarp/ArmyOfOne/total)](../../releases)
@@ -51,7 +51,8 @@ wants to come back without the hassle. Enjoy!
 2. Run `ArmyOfOne.exe`.
 3. Pick a game and hit Apply, that's it!
 
-You'll need Windows 10 or 11, 64-bit. The first time you open it, Windows will
+You'll need Windows 10 or 11, 64-bit. It's Windows only for now, but Linux and
+Steam Deck support is on my list! The first time you open it, Windows will
 probably show a SmartScreen warning since the app isn't code signed, just click
 **More info** and then **Run anyway**. If your antivirus gets nervous or you
 run into anything else on the first run, I put notes for that in
@@ -111,6 +112,13 @@ Also included:
   [WhiteCryptTool](https://github.com/Surihix/WhiteCryptTool), and the archive
   layout comes from his [WhiteBinTools](https://github.com/Surihix/WhiteBinTools),
   so a big thanks to him too
+
+Thanks to dendonflo as well! ArmyOfOne works alongside his Savior's Patch and
+HD Fonts and GUI if you install them yourself. Some people prefer
+[Savior's Patch](https://www.nexusmods.com/lightningreturnsfinalfantasy13/mods/36)
+for Lightning Returns since it packs in a lot more, like softer shadows, denser
+crowds and a ton of extra graphics options, so if that's you, just drop it into
+the Mods tab and ArmyOfOne will let it handle anything it already covers.
 
 The licences, and the tools whose behaviour the patcher reimplements, are all in
 [docs/credits.md](docs/credits.md). ArmyOfOne isn't affiliated with Square Enix.
