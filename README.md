@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.png" alt="ArmyOfOne logo" width="320">
+</p>
+
 # ArmyOfOne
 
 **One-click fixes and mod manager for the Final Fantasy XIII trilogy (XIII,
