@@ -28,8 +28,8 @@ credited in its header.
 
 ## Mods the patcher doesn't ship
 
-Everything under the Mods drawer's Worth getting (HD Fonts and GUI, Savior's
-Patch, HD Models Plus, the HD Projects, the DLC restorations) is the user's
+Everything under the Mods drawer's Worth getting (HD Fonts and GUI,
+HD Models Plus, the HD Projects, the DLC restorations) is the user's
 own download from the author's page. Nothing of it is rehosted unless the
 author agrees to a mirror; see [MIRRORS.md](MIRRORS.md).
 
