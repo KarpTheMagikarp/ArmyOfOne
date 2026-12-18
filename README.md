@@ -1,8 +1,4 @@
-<p align="center">
-  <img src="docs/logo.png" alt="ArmyOfOne logo" width="320">
-</p>
-
-# ArmyOfOne
+<img src="docs/banner.jpg" alt="ArmyOfOne" width="100%">
 
 **One-click fixes and mod manager for the Final Fantasy XIII trilogy (XIII,
 XIII-2 and Lightning Returns) on Steam.**
