@@ -273,6 +273,8 @@ texture FabulaColsTex { Width = 32; Height = 1; Format = R16F; };
 texture FabulaNowTex { Width = 1; Height = 1; Format = R32F; };
 texture FabulaLevelTex { Width = 1; Height = 1; Format = R32F; };
 texture FabulaLastTex { Width = 1; Height = 1; Format = R32F; };
+// how much of the grid is near white, and how much is plain black, for the glow
+texture FabulaFlatTex { Width = 1; Height = 1; Format = RG16F; };
 sampler FabulaDark { Texture = FabulaDarkTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler FabulaGrid { Texture = FabulaGridTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler FabulaRows { Texture = FabulaRowsTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
@@ -280,6 +282,7 @@ sampler FabulaCols { Texture = FabulaColsTex; MinFilter = POINT; MagFilter = POI
 sampler FabulaNow { Texture = FabulaNowTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler FabulaLevel { Texture = FabulaLevelTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler FabulaLast { Texture = FabulaLastTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+sampler FabulaFlat { Texture = FabulaFlatTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 #endif
 
 #include "ReShade.fxh"
@@ -393,6 +396,27 @@ float FabulaLevelPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 float FabulaKeepPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
 {
 	return tex2Dlod(FabulaLevel, float4(0.5, 0.5, 0.0, 0.0)).r;
+}
+
+// the share of cells whose darkest channel is near white, and the share at true
+// black off the middle twelve rows, so a cutscene's bars don't count. The title
+// and a fade through white sit around 0.6 to 0.7 white, the save menu around 0.7
+// black. A field frame is near 0 on both: even a pale sky has a channel well under
+// 0.7, and even a night street is lit a little almost everywhere
+float2 FabulaFlatPass(float4 position : SV_Position, float2 texcoord : TexCoord) : SV_Target
+{
+	float white = 0.0;
+	float black = 0.0;
+	[loop] for (int y = 0; y < 18; y++)
+	{
+		[loop] for (int x = 0; x < 32; x++)
+		{
+			float g = tex2Dlod(FabulaGrid, float4((float2(x, y) + 0.5) / float2(32.0, 18.0), 0.0, 0.0)).r;
+			white += step(0.7, g);
+			black += step(g, 0.02) * (y >= 3 && y < 15 ? 1.0 : 0.0);
+		}
+	}
+	return float2(white / 576.0, black / 384.0);
 }
 #endif
 
@@ -871,16 +895,24 @@ float3 FabulaShowPass(float4 position : SV_Position, float2 texcoord : TexCoord)
 
 	// XIII and XIII-2 have no clock, so their light glows by day too. That bloom
 	// off sunlit stone and crystal is most of what makes the look read
+	float glow = Glow;
+#if FABULA_HAZE
+	// except on a page. XIII-2's title is light nearly everywhere, so the blurred
+	// light lands on the logo's black lines too and greys the whole thing out, and
+	// on the black save menu it blooms the lit card out past its own box. The field
+	// never gets near either, so its glow is untouched
+	float2 page = tex2Dlod(FabulaFlat, float4(0.5, 0.5, 0.0, 0.0)).rg;
+	glow *= (1.0 - smoothstep(0.35, 0.55, page.x)) * (1.0 - smoothstep(0.35, 0.55, page.y));
+#endif
 	if (Filmic)
 	{
 		// added as light, so it builds up where it lands the way light does
 		// and AgX rolls it off, rather than screening the frame toward grey
-		color = AgxShow(AgxLight(saturate(color)) * exp2(Exposure) + Glow * 1.5 * light);
+		color = AgxShow(AgxLight(saturate(color)) * exp2(Exposure) + glow * 1.5 * light);
 	}
 	else
 	{
-		float3 glow = saturate(light);
-		color = 1.0 - (1.0 - saturate(color)) * (1.0 - Glow * glow);
+		color = 1.0 - (1.0 - saturate(color)) * (1.0 - glow * saturate(light));
 	}
 
 	return saturate(color);
@@ -939,6 +971,12 @@ technique FabulaLous < ui_label = "Fabula-Lous"; ui_tooltip = "The preset's grad
 		VertexShader = PostProcessVS;
 		PixelShader = FabulaKeepPass;
 		RenderTarget = FabulaLastTex;
+	}
+	pass Flat
+	{
+		VertexShader = PostProcessVS;
+		PixelShader = FabulaFlatPass;
+		RenderTarget = FabulaFlatTex;
 	}
 #endif
 	pass Quarter
