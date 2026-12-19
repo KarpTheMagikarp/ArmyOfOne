@@ -654,18 +654,18 @@ def test_only_xiii2s_preset_turns_the_haze_on():
     # measured before the grade reads it, which is the last pass, and kept for
     # the next frame's settling
     passes = re.findall(r"\bpass\b\s*(\w*)", hazy)
-    assert passes == ["Dark", "Grid", "Rows", "Cols", "Now", "Level", "Keep",
+    assert passes == ["Dark", "Grid", "Rows", "Cols", "Now", "Level", "Keep", "Flat",
                       "Quarter", "Across", "Down", "Agx", "Bright", "GlowAcross", "GlowDown",
                       "Wide", "WideAcross", "WideDown", ""]
     targets = re.findall(r"RenderTarget\s*=\s*(\w+)", hazy)
     assert targets == ["FabulaDarkTex", "FabulaGridTex", "FabulaRowsTex", "FabulaColsTex",
-                       "FabulaNowTex", "FabulaLevelTex", "FabulaLastTex",
+                       "FabulaNowTex", "FabulaLevelTex", "FabulaLastTex", "FabulaFlatTex",
                        "FabulaQuarterTex", "FabulaSoftTex", "FabulaQuarterTex", "FabulaAgxTex",
                        "FabulaGlowTex", "FabulaGlowSoftTex", "FabulaGlowTex",
                        "FabulaWideTex", "FabulaWideSoftTex", "FabulaWideTex"]
     shaders = re.findall(r"PixelShader\s*=\s*(\w+)", hazy)
     assert shaders == ["FabulaDarkPass", "FabulaGridPass", "FabulaRowsPass", "FabulaColsPass",
-                       "FabulaNowPass", "FabulaLevelPass", "FabulaKeepPass",
+                       "FabulaNowPass", "FabulaLevelPass", "FabulaKeepPass", "FabulaFlatPass",
                        "FabulaQuarterPass", "FabulaAcrossPass", "FabulaDownPass",
                        "FabulaAgxPass", "FabulaBrightPass", "FabulaGlowAcrossPass", "FabulaGlowDownPass",
                        "FabulaWidePass", "FabulaWideAcrossPass", "FabulaWideDownPass",
@@ -674,6 +674,25 @@ def test_only_xiii2s_preset_turns_the_haze_on():
     # the settling creeps in steps finer than half precision has, so the level is float
     for name in ("FabulaNowTex", "FabulaLevelTex", "FabulaLastTex"):
         assert re.search(rf"texture {name} \{{[^}}]*Format = R32F;", hazy), name
+
+
+def test_xiii2s_glow_lets_go_of_a_white_or_black_page():
+    """
+    XIII-2's title is light nearly everywhere, so its glow landed on the logo's
+    black lines and greyed the screen out, and the black save menu bloomed its lit
+    card past the box. The share of near white and of true black cells turns it down
+    on those pages, while XIII keeps its glow as it was, with nothing read off the frame
+    """
+    grade = SHADERS / "FabulaLous.fx"
+    hazy = code(grade, {"FABULA_HAZE": "1"})
+    assert "white += step(0.7, g);" in hazy
+    # true black off the middle twelve rows only, so a cutscene's bars don't count
+    assert "black += step(g, 0.02) * (y >= 3 && y < 15 ? 1.0 : 0.0);" in hazy
+    assert "glow *= (1.0 - smoothstep(0.35, 0.55, page.x)) * (1.0 - smoothstep(0.35, 0.55, page.y));" in hazy
+    assert "AgxLight(saturate(color)) * exp2(Exposure) + glow * 1.5 * light" in hazy
+    plain = code(grade, {})
+    assert "FabulaFlat" not in plain
+    assert "float glow = Glow;" in plain and "glow *=" not in plain
 
 
 def test_lr_reads_each_frame_before_it_stretches_it():
