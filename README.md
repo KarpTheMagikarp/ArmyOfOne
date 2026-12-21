@@ -125,6 +125,5 @@ The licences, and the tools whose behaviour the patcher reimplements, are all in
 
 ArmyOfOne, Copyright (C) 2026 Cody Le ([KarpTheMagikarp](https://github.com/KarpTheMagikarp)).
 Licensed under [GPL-3.0](LICENSE).
-
-If ArmyOfOne saved you some time and you'd like to support me, I have a
-[Ko-fi](https://ko-fi.com/karpthemagikarp). Thanks for checking it out!
+ 
+Thanks for checking it out!
