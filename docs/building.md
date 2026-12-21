@@ -1,5 +1,14 @@
 # Building
 
+## Linux archive
+
+On Linux with Git, Python 3.10+ and pip, run `tools/build_linux.sh` from
+a checkout. It stages the tracked runtime files, generates the UI manifest,
+bundles the Python dependencies and checks the payload. Extract
+`dist/ArmyOfOne-linux.tar.gz` and follow [the desktop setup](linux.md).
+Manual release runs upload the archive as a workflow artifact. Tagged
+releases attach it alongside the Windows zip.
+
 ## The exe
 
 ```

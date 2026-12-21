@@ -90,6 +90,7 @@ def test_main_gets_all_the_way_to_start_with_a_stand_in_pywebview(monkeypatch):
     # the stand-in start() never runs the loop, so main() complains that the
     # window never opened. On Windows that's a real MessageBox, and nobody's
     # there to click OK on a CI runner, so the run just sat there for an hour
+    monkeypatch.setattr(shell, "already_open", lambda: False)
     complaints = []
     monkeypatch.setattr(shell, "complain", complaints.append)
     # and on Windows the real one would claim nxm:// in whoever's registry is
@@ -108,7 +109,7 @@ def test_main_gets_all_the_way_to_start_with_a_stand_in_pywebview(monkeypatch):
         sys.modules.update(modules)
 
     assert "kwargs" in started, "main() returned without ever calling webview.start"
-    assert started["kwargs"]["gui"] == "edgechromium"
+    assert started["kwargs"]["gui"] == ("gtk" if sys.platform == "linux" else "edgechromium")
     assert callable(started["func"]), "start() got no callback, so nothing runs once the loop is up"
 
 

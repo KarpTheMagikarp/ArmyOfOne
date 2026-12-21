@@ -118,3 +118,13 @@ def test_a_command_line_revert_waits_for_the_game(tmp_path, monkeypatch):
     main.revert_game("ffxiii2", game)
 
     assert not reverted and told and "is running (ffxiii2img.exe)" in told[0], told
+
+
+def test_proton_executable_names(tmp_path):
+    for pid, args in enumerate([b"Z:\\Game\\ffxiiiimg.exe\0", b"/bin/wine64\0/game/LRFF13.exe\0",
+                                b"editor\0/path/game.exe\0", None], 10):
+        folder = tmp_path / str(pid)
+        folder.mkdir()
+        if args:
+            (folder / "cmdline").write_bytes(args)
+    assert sorted(running._proton_processes(tmp_path)) == [(10, "ffxiiiimg.exe"), (11, "lrff13.exe")]

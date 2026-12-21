@@ -46,6 +46,14 @@ wants to come back without the hassle. Enjoy!
 
 ## Get started
 
+**Linux / Bazzite (experimental)**
+
+Download `ArmyOfOne-linux.tar.gz` from
+[Releases](../../releases/latest), extract it and follow the
+[Proton setup instructions](docs/linux.md) before launching the game.
+
+**Windows**
+
 1. Download `ArmyOfOne-windows.zip` from [Releases](../../releases/latest) and
    extract it.
 2. Run `ArmyOfOne.exe`.

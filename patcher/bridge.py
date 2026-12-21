@@ -4498,7 +4498,7 @@ class UiBridge:
 
     def settle_novafix(self, ui_game_id: str) -> bool:
         """
-        NovaFix's own menu keys off and its add-on popup only when they change, see
+        Set NovaFix's menu keys and platform-specific add-on popup mode, see
         novafix_config.first_look, once NovaFix is beside the game to read
         them. Best effort like the launcher flag: the game plays either way
         """
@@ -4527,8 +4527,9 @@ class UiBridge:
                 self._log.exception("couldn't settle NovaFix.ini for %s", ui_game_id)
             return False
         if wrote and self._log is not None:
-            self._log.info("NovaFix.ini for %s: menu on F8 alone, add-on popup every launch, "
-                           "where those were still NovaFix's own", ui_game_id)
+            self._log.info("NovaFix.ini for %s: menu on F8 alone, add-on popup %s, "
+                           "where those were still NovaFix's own", ui_game_id,
+                           novafix_config.POPUP_KEYS["LoadedModulesNotificationMode"])
         return wrote
 
     def follow_launcher(self, ui_game_id: str, chosen: bool = False):

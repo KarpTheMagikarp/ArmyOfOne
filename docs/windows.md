@@ -10,8 +10,8 @@
   so the app checks before the window shows.
 - .NET Framework 4.7.2, built into Windows 10 since 1803. pythonnet hosts the
   WinForms window on it. Nothing else to install; the C runtime is bundled.
-- Steam Deck and Linux aren't supported: the games run under Proton, but this
-  is a Windows desktop app on WebView2, which Proton doesn't ship.
+- On Linux use the [native Linux archive](linux.md). Proton runs the games
+  but doesn't ship WebView2 for the Windows patcher.
 
 ## Security prompts
 

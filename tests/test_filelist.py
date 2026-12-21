@@ -437,3 +437,15 @@ def test_the_paths_are_the_ones_the_tool_extracted():
     # the one the injector wanted and could not find, so this is the path the
     # missing models/orig step has to produce
     assert "chr/weapon/w001/bin/w001.win32.trb" in paths
+
+
+def test_aligned_hd_index_keeps_a_full_padding_block():
+    chunk = b"example"
+    records = bytes(-(24 + len(zlib.compress(chunk, filelist.DEFLATE_LEVEL))) % 8)
+    book = filelist.Filelist(bytes(32), records, chunks=[chunk], entry_count=1)
+    normal = filelist.rebuild(book)
+    book.full_padding = True
+    padded = filelist.rebuild(book)
+    assert len(padded) == len(normal) + 8
+    for data in (normal, padded):
+        filelist.verify_roundtrip(data)

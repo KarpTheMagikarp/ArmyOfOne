@@ -68,6 +68,8 @@ class Filelist:
     # PLAIN_0 is XIII's, the two rebuild() knows how to write back, and
     # everything that modifies an index goes through rebuild(). See _layouts().
     layout: str = "sealed"
+    # ff13tool can pad an already aligned XIII-2 index by a full block.
+    full_padding: bool = False
 
     @property
     def writable(self) -> bool:
@@ -203,6 +205,7 @@ def _read(raw: bytes, header_len: int, layout: str, sealed: bool) -> Filelist:
         was_encrypted=was_encrypted,
         remainder=remainder,
         layout=layout,
+        full_padding=sealed and body[chunk_at + rel + deflated_len:-8] == bytes(ALIGN),
     )
 
 
@@ -250,7 +253,8 @@ def rebuild(filelist: Filelist, encrypt: bool | None = None) -> bytes:
     # the cipher works on 8 byte blocks, and the last 8 bytes of the body are
     # the length and checksum, so the content ahead of them has to land on a
     # boundary
-    body += b"\x00" * ((-len(body)) % ALIGN)
+    padding = (-len(body)) % ALIGN
+    body += bytes(ALIGN if not padding and filelist.full_padding else padding)
     body_length = len(body)
     body += struct.pack("<I", body_length) + b"\x00" * 4
 

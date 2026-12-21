@@ -2,8 +2,7 @@
 NovaFix's own menu, which ` and F10 opened mid game. Everything a player needs
 out of it is in the Settings drawer now, so its keys go off from Apply, a game
 switch and the drawer's Apply, the way Square Enix's launcher flag does, and a
-key somebody set themselves stays theirs. Its add-on popup goes to every launch
-the same way.
+key somebody set themselves stays theirs. The add-on popup also gets a platform default.
 """
 
 from patcher import novafix_config as cfg
@@ -161,10 +160,10 @@ def popup(game):
     return cfg.read(ini(game)).get("Performance", {}).get("LoadedModulesNotificationMode")
 
 
-def test_apply_has_novafix_list_its_add_ons_only_when_they_change(world):
+def test_apply_sets_the_platform_add_on_notification_mode(world):
     api, game, _ = world
     novafix(api)
-    assert popup(game) == "WhenChanged"
+    assert popup(game) == cfg.POPUP_KEYS["LoadedModulesNotificationMode"]
 
 
 def test_a_game_switch_catches_one_whose_menu_was_looked_at_before_the_popup(world):
@@ -174,7 +173,7 @@ def test_a_game_switch_catches_one_whose_menu_was_looked_at_before_the_popup(wor
     ini(game).write_text(DEFAULTS + "\r\n[Performance]\r\nLoadedModulesNotificationMode=EveryLaunch\r\n")
     (game / ".patcher-undo" / cfg.POPPED).unlink()
     switch_to(api)
-    assert popup(game) == "WhenChanged"
+    assert popup(game) == cfg.POPUP_KEYS["LoadedModulesNotificationMode"]
     # the menu had its look, and F10 put back by hand since is theirs
     assert keys(game) == ("F10", "Grave", "Both")
 
@@ -197,7 +196,7 @@ def test_the_drawers_save_catches_one_whose_menu_was_looked_at_before_the_popup(
     (game / ".patcher-undo" / cfg.POPPED).unlink()
     cfg.write(ini(game), {"Performance": {"LoadedModulesNotificationMode": "EveryLaunch"}})
     api.save_novafix_settings("ff13-2", {"Performance": {"FrameRateLimit": "60"}})
-    assert popup(game) == "WhenChanged"
+    assert popup(game) == cfg.POPUP_KEYS["LoadedModulesNotificationMode"]
 
 
 def test_lrs_novafix_ini_in_its_root_gets_the_look_and_revert_puts_it_back(tmp_path, monkeypatch):
@@ -211,7 +210,8 @@ def test_lrs_novafix_ini_in_its_root_gets_the_look_and_revert_puts_it_back(tmp_p
                                        "[Performance]\r\nLoadedModulesNotificationMode=WhenChanged\r\n")
     assert bridge.settle_novafix("lr")
     values = cfg.read(root / "NovaFix.ini")
-    assert values["Performance"] == cfg.POPUP_KEYS and values["Input"]["OverlayHotkey"] == "F8"
+    assert values["Performance"]["LoadedModulesNotificationMode"] == "WhenChanged"
+    assert values["Input"]["OverlayHotkey"] == "F8"
 
     # Revert with no NovaFix of ours on record: theirs stays, and so do its keys' undo
     assert revert_mod._ini_back(root, bridge.manifest_for("lr"), None,
