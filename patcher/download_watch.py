@@ -109,6 +109,10 @@ def downloads_folder() -> Path:
     env = os.environ.get("XDG_DOWNLOAD_DIR")
     if env:
         return Path(env)
+    from patcher.linux import ON_LINUX, user_dir
+
+    if ON_LINUX and (own := user_dir("DOWNLOAD")) is not None:
+        return own
     return Path.home() / "Downloads"
 
 

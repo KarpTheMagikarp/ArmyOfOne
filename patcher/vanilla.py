@@ -115,7 +115,9 @@ def album_for(manifest) -> Path | None:
     if base is None:
         if sys.platform == "win32":
             return None
-        base = Path.home() / "Pictures"
+        from patcher.linux import ON_LINUX, user_dir
+
+        base = (user_dir("PICTURES") if ON_LINUX else None) or Path.home() / "Pictures"
     # Lightning Returns: Final Fantasy XIII has a colon, which no folder can
     name = "".join(c for c in manifest.display_name if c not in '<>:"/\\|?*').strip()
     return base / "ArmyOfOne" / name

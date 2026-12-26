@@ -525,6 +525,13 @@ def revert_all(install_dir: Path, manifest, state_path: Path,
     except OSError:
         # Windows' graphics settings are the user's to tidy then, and say ours
         pass
+    try:
+        from patcher import proton
+
+        proton.release(install_dir, manifest, undo_store_for(install_dir))
+    except OSError:
+        # an override for a dll that's gone loads Wine's own, as before
+        pass
     return first + results
 
 

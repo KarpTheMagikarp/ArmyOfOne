@@ -64,6 +64,27 @@ def fixture_games_have_no_vanilla_table(monkeypatch):
     monkeypatch.setattr("patcher.mods.hd_vanilla.zone_size", lambda layout, name: None)
 
 
+@pytest.fixture(autouse=True)
+def linux_is_only_there_when_asked_for(monkeypatch):
+    """
+    the suite says what the app does on Windows, on whatever runs it. The Linux
+    side has tests of its own (test_linux.py, test_proton.py) that turn it back
+    on. It's also what keeps a run on a Linux desktop off that person's own
+    Steam library, Proton prefixes and nxm handler
+    """
+    import shell
+
+    # and what a test runs as a program of its own has no desktop to put a
+    # message box on
+    for name in ("DISPLAY", "WAYLAND_DISPLAY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(shell, "ON_LINUX", False)
+    monkeypatch.setattr("patcher.proton.ON_LINUX", False)
+    monkeypatch.setattr("patcher.linux.ON_LINUX", False)
+    monkeypatch.setattr("patcher.nxm_registry.ON_LINUX", False)
+    monkeypatch.setattr("patcher.steam_locator._linux_roots", lambda home=None: [])
+
+
 @dataclass
 class StubBundle:
     """a bundle root plus manifests that match it"""

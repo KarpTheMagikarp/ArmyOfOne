@@ -394,10 +394,14 @@ def _spawn(command: list, cwd: Path, on_line=None, cancel=None, label: str = "",
         # feature exists to stop.
         creation = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+    # through Wine on Linux. OSError with why when there isn't one, the same as
+    # a tool that can't be started
+    from patcher.proton import tool_command
+    command, env = tool_command(command)
     process = subprocess.Popen(
         command, cwd=str(cwd), stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-        bufsize=1, text=True, errors="replace", creationflags=creation,
+        bufsize=1, text=True, errors="replace", creationflags=creation, env=env,
     )
 
     def pump(pipe, stream):

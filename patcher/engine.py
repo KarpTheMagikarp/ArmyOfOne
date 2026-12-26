@@ -1942,12 +1942,38 @@ def laa_patch(manifest: GameManifest) -> Patch | None:
     return next((p for p in manifest.patches if p.build_guard in LAA_GUARDS), None)
 
 
+def proton_covers(install_dir: Path, manifest: GameManifest) -> dict:
+    """
+    patch id -> why, for the 4GB patch and XIII's cover for it on Linux, where
+    Proton already does what they're for. Nothing for an exe that's patched
+    already, brought over from Windows say: that one still needs its cover
+    """
+    from patcher import proton
+
+    if not proton.gives_4gb():
+        return {}
+    patches = [p for p in manifest.patches
+               if p.operation == "flip_laa_flag" or p.build_guard == "ff13_shim"]
+    for patch in patches:
+        if patch.operation != "flip_laa_flag":
+            continue
+        try:
+            if is_laa_enabled(resolve_target_path(install_dir, manifest, patch).read_bytes()):
+                return {}
+        except (OSError, ValueError):
+            return {}
+    return {p.id: proton.HAS_4GB for p in patches}
+
+
 def held_off(install_dir: Path, manifest: GameManifest) -> dict:
     """
     patch id -> why, for the 4GB patch while a launch refusal on record keeps
     it off, which is what its guard does with one. The Launch row has no
     business waiting on a patch Apply won't put on: it hid LR's for good
     """
+    covered = proton_covers(install_dir, manifest)
+    if covered:
+        return covered
     patch = laa_patch(manifest)
     if patch is None:
         return {}
@@ -2231,6 +2257,13 @@ def run_patches(
             results.append(PatchResult(
                 patch.id, patch.label, PatchStatus.BLOCKED,
                 f"needs {missing_labels} first"))
+            continue
+
+        why = proton_covers(install_dir, manifest).get(patch.id)
+        if why:
+            # Proton's doing it, so it counts as done: called skipped, every
+            # Apply on Linux ended in "some patches did not apply"
+            results.append(PatchResult(patch.id, patch.label, PatchStatus.ALREADY_APPLIED, why))
             continue
 
         if patch.build_guard and not dry_run:

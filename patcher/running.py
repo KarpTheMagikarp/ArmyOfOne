@@ -26,6 +26,8 @@ import sys
 from ctypes import wintypes
 from pathlib import Path
 
+from patcher import linux
+
 TH32CS_SNAPPROCESS = 0x00000002
 MAX_PATH = 260
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -54,6 +56,8 @@ def processes() -> list:
     Toolhelp rather than tasklist: no subprocess, no console window to
     suppress, no output to parse in whatever codepage the machine is set to.
     """
+    if linux.ON_LINUX:
+        return linux.processes()
     if sys.platform != "win32":
         return []
 
@@ -90,6 +94,8 @@ def image_path(pid: int) -> str | None:
     Limited information is all this asks for, which a process of the same
     user hands over; an elevated one doesn't, and neither do the system's
     """
+    if linux.ON_LINUX:
+        return linux.image_path(pid)
     if sys.platform != "win32":
         return None
     kernel32 = _kernel32()
@@ -143,7 +149,9 @@ def running_from(folder, executable=None) -> str:
 
     if not folder:
         return ""
-    root = os.path.normcase(os.path.abspath(folder)).rstrip("\\/") + os.sep
+    # realpath on Linux, where a library is often reached through ~/.steam's links
+    whole = os.path.realpath if linux.ON_LINUX else os.path.abspath
+    root = os.path.normcase(whole(folder)).rstrip("\\/") + os.sep
     mine = Path(executable).name.lower() if executable else ""
     own = os.getpid()
     for pid, name in processes():
@@ -154,7 +162,7 @@ def running_from(folder, executable=None) -> str:
             if mine and name == mine:
                 return name
             continue
-        if os.path.normcase(os.path.abspath(path)).startswith(root):
+        if os.path.normcase(whole(path)).startswith(root):
             return name
     return ""
 

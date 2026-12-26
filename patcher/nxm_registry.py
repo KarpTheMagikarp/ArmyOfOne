@@ -18,11 +18,20 @@ The handler is NOT claimed silently or permanently:
     from the mod manager someone already uses is hostile, and they would have
     no idea why their downloads stopped working.
   * unregister() puts it back, and remembers whose it was.
+
+On Linux the same rules go through a .desktop file and xdg-mime, at the end of
+this file.
 """
 
+import json
+import os
+import shutil
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+from patcher.linux import ON_LINUX, appimage, host_env
 
 PROTOCOL = "nxm"
 KEY = f"Software\\Classes\\{PROTOCOL}"
@@ -32,6 +41,7 @@ BACKUP_KEY = "Software\\FFXIIITrilogyPatcher\\nxm_backup"
 # marks a command as ours so we can tell "already registered" from "someone
 # else owns this", without string-matching an exe path that may have moved
 MARKER = "--handle-nxm"
+UNAVAILABLE = "nothing here to register with"
 
 
 @dataclass
@@ -47,7 +57,7 @@ class Registration:
 
 
 def available() -> bool:
-    return sys.platform == "win32"
+    return sys.platform == "win32" or ON_LINUX and shutil.which("xdg-mime") is not None
 
 
 def handler_command(executable: Path | None = None) -> str:
@@ -68,7 +78,9 @@ def handler_command(executable: Path | None = None) -> str:
 def current() -> Registration:
     """who owns nxm right now"""
     if not available():
-        return Registration(registered=False, error="windows only")
+        return Registration(registered=False, error=UNAVAILABLE)
+    if ON_LINUX:
+        return _linux_current()
     try:
         import winreg
     except ImportError:
@@ -114,13 +126,15 @@ def register(force: bool = False, executable: Path | None = None) -> Registratio
     arriving somewhere else.
     """
     if not available():
-        return Registration(registered=False, error="windows only")
-    import winreg
+        return Registration(registered=False, error=UNAVAILABLE)
 
     existing = current()
     if existing.registered and not existing.ours and not force:
         return Registration(registered=True, owner=existing.owner, ours=False,
                             error="another application already handles nxm links")
+    if ON_LINUX:
+        return _linux_register(existing)
+    import winreg
 
     command = handler_command(executable)
     if existing.ours and same_command(existing.owner, command):
@@ -149,13 +163,15 @@ def register(force: bool = False, executable: Path | None = None) -> Registratio
 def unregister() -> Registration:
     """gives the protocol back to whoever had it, or removes it entirely"""
     if not available():
-        return Registration(registered=False, error="windows only")
-    import winreg
+        return Registration(registered=False, error=UNAVAILABLE)
 
     existing = current()
     if not existing.registered or not existing.ours:
         # not ours to remove
         return existing
+    if ON_LINUX:
+        return _linux_unregister()
+    import winreg
 
     previous = None
     try:
@@ -189,7 +205,7 @@ def ensure_registered(log=None) -> Registration:
     none because the failure is silent.
     """
     if not available():
-        return Registration(registered=False, error="windows only")
+        return Registration(registered=False, error=UNAVAILABLE)
 
     state = current()
     if state.registered and not state.ours:
@@ -197,14 +213,108 @@ def ensure_registered(log=None) -> Registration:
             log.info("nxm is handled by another app, leaving it alone: %s", state.owner)
         return state
 
-    wanted = handler_command()
-    if state.ours and same_command(state.owner, wanted):
+    wanted = _desktop_entry() if ON_LINUX else handler_command()
+    if state.ours and (_entry_text() == wanted if ON_LINUX
+                       else same_command(state.owner, wanted)):
         return state
 
     result = register()
     if log:
         if result.ours:
-            log.info("registered as the nxm handler: %s", wanted)
+            log.info("registered as the nxm handler: %s", result.owner)
         elif result.error:
             log.warning("could not register the nxm handler: %s", result.error)
     return result
+
+
+# Linux: a .desktop file that says it takes the scheme, and xdg-mime to make it
+# the one that's asked. The file's name is what marks it as ours
+
+ENTRY = "armyofone-nxm.desktop"
+SCHEME = f"x-scheme-handler/{PROTOCOL}"
+
+
+def _entry_path() -> Path:
+    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base) / "applications" / ENTRY
+
+
+def _entry_text() -> str:
+    try:
+        return _entry_path().read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def _quoted(word) -> str:
+    """one word of an Exec line, by the desktop entry spec's own quoting"""
+    out = str(word)
+    for char in '\\"`$':
+        out = out.replace(char, "\\" + char)
+    # the file format unescapes a backslash once before Exec's rules see it,
+    # and a % starts a field code
+    return '"' + out.replace("\\", "\\\\").replace("%", "%%") + '"'
+
+
+def _desktop_entry() -> str:
+    image = appimage()
+    words = [image] if image is not None else \
+        [sys.executable, Path(__file__).resolve().parent.parent / "shell.py"]
+    return ("[Desktop Entry]\nType=Application\nName=ArmyOfOne (Nexus downloads)\n"
+            f"Exec={' '.join(_quoted(w) for w in words)} {MARKER} %u\n"
+            f"MimeType={SCHEME};\nNoDisplay=true\nTerminal=false\n")
+
+
+def _xdg_mime(*words) -> str:
+    try:
+        done = subprocess.run(["xdg-mime", *words], capture_output=True, text=True, timeout=15,
+                              env=host_env())
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip()
+
+
+def _previous() -> Path:
+    from patcher.paths import persistent_data_root
+
+    return persistent_data_root() / "nxm_backup.json"
+
+
+def _linux_current() -> Registration:
+    owner = _xdg_mime("query", "default", SCHEME)
+    # its default can be left naming a file that's gone, which nothing answers
+    if not owner or owner == ENTRY and not _entry_path().is_file():
+        return Registration(registered=False)
+    return Registration(registered=True, owner=owner, ours=owner == ENTRY)
+
+
+def _linux_register(existing: Registration) -> Registration:
+    try:
+        if existing.registered and not existing.ours:
+            _previous().parent.mkdir(parents=True, exist_ok=True)
+            _previous().write_text(json.dumps({"previous": existing.owner}), encoding="utf-8")
+        path = _entry_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_desktop_entry(), encoding="utf-8")
+    except OSError as e:
+        return Registration(registered=False, error=str(e))
+    _xdg_mime("default", ENTRY, SCHEME)
+    now = _linux_current()
+    if not now.ours:
+        now.error = "the desktop didn't take it as the handler for nxm links"
+    return now
+
+
+def _linux_unregister() -> Registration:
+    try:
+        previous = json.loads(_previous().read_text(encoding="utf-8")).get("previous")
+    except (OSError, ValueError, AttributeError):
+        previous = None
+    try:
+        _entry_path().unlink(missing_ok=True)
+    except OSError as e:
+        return Registration(registered=False, error=str(e))
+    if previous:
+        _xdg_mime("default", previous, SCHEME)
+        return Registration(registered=True, owner=previous, ours=False)
+    return Registration(registered=False)

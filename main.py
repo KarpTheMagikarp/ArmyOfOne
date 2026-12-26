@@ -19,6 +19,7 @@ import time
 import webbrowser
 from pathlib import Path
 
+from patcher import linux
 from patcher.access import (make_console_unicode_safe, release_console,
                             silence_device_errors, write_failure)
 from patcher.app import run_full_automated_patch
@@ -70,6 +71,9 @@ def notify(message: str) -> None:
     print(message)
     if sys.stdin and sys.stdin.isatty():
         return
+    if linux.ON_LINUX:
+        linux.notify(message)
+        return
     if sys.platform != "win32":
         return
     try:
@@ -81,6 +85,8 @@ def notify(message: str) -> None:
 
 def invocation_hint() -> str:
     """how the user would type this command, frozen exe or dev checkout."""
+    if linux.appimage() is not None:
+        return f"./{linux.appimage().name} "
     if getattr(sys, "frozen", False):
         return f"{Path(sys.executable).name} "
     return "python main.py "
@@ -456,7 +462,7 @@ def run_double_click_flow():
         if not found_any:
             print("couldn't automatically find any of the games.")
             print("if steam isn't installed in its usual place, open a terminal here and run, e.g.:")
-            print(f'  {invocation_hint()}ffxiii --path "C:\\path\\to\\your\\game"')
+            print(f'  {invocation_hint()}ffxiii --path "{linux.example_path()}"')
 
     except Exception:
         log.exception("unhandled error during double-click run")

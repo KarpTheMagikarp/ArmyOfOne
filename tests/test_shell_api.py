@@ -24,6 +24,7 @@ def shell():
     spec = importlib.util.spec_from_file_location("shell_under_test", REPO_ROOT / "shell.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.ON_LINUX = False     # conftest's fixture can't reach this copy
     return module
 
 
@@ -960,7 +961,7 @@ def test_the_folder_it_opens_is_worked_out_not_taken_from_the_page(shell, tmp_pa
     patcher = type("P", (), {"scan": lambda self, g: {"found": True, "path": str(tmp_path)},
                              "manifest_for": lambda self, g: manifest})()
     opened = []
-    monkeypatch.setattr(shell.subprocess, "Popen", lambda args: opened.append(args[-1]))
+    monkeypatch.setattr(shell.subprocess, "Popen", lambda args, **kw: opened.append(args[-1]))
     monkeypatch.setattr(shell.sys, "platform", "linux")
     api = shell.Api()
     api._patcher = lambda: patcher

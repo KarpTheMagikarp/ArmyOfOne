@@ -27,6 +27,8 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from patcher.linux import ON_LINUX
+
 # has to be set before WebView2 spins up, so before any webview call.
 # Chromium flags, forwarded verbatim. Kept small on purpose: the GPU forcing
 # flags (--ignore-gpu-blocklist, --enable-gpu-rasterization, zero-copy) cause
@@ -246,7 +248,7 @@ def cache_dir() -> str:
     # sits with the rest of our data rather than in %TEMP%, where Disk Cleanup
     # would quietly hand the next launch a cold profile again
     from patcher.paths import persistent_data_root
-    d = persistent_data_root() / "WebView2"
+    d = persistent_data_root() / ("WebEngine" if ON_LINUX else "WebView2")
     d.mkdir(parents=True, exist_ok=True)
     return str(d)
 
@@ -291,6 +293,10 @@ WEBVIEW2_MESSAGE = (
 def complain(msg: str) -> None:
     """console=False means print() goes nowhere, so use a real message box."""
     print(msg)
+    if ON_LINUX:
+        from patcher.linux import notify
+        notify(msg)
+        return
     if os.name != "nt":
         return
     try:
@@ -339,7 +345,35 @@ def screen_size():
             return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
         except Exception:
             pass
+    if ON_LINUX:
+        # Qt's, which are scaled already, so _work_scale stays at 1
+        app = _qt_app()
+        if app is not None and app.primaryScreen() is not None:
+            room = app.primaryScreen().availableGeometry()
+            return room.width(), room.height()
     return None
+
+
+def _qt_app():
+    """
+    the application pywebview's Qt backend picks up as its own, made here
+    first since the screen's size is wanted before there's a window. Its
+    desktop file name is how a Wayland desktop finds the window's icon
+    """
+    if "webview" not in sys.modules:
+        return None
+    try:
+        # QtWebEngine has to be imported before there's an application
+        import webview.platforms.qt  # noqa: F401
+        from qtpy.QtWidgets import QApplication
+
+        app = QApplication.instance() or QApplication(sys.argv[:1])
+        app.setApplicationName(WINDOW_TITLE)
+        app.setDesktopFileName(WINDOW_TITLE)
+        return app
+    except Exception as e:
+        print(f"no Qt to open a window with: {e}")
+        return None
 
 
 def _system_scale(user32) -> float:
@@ -567,6 +601,8 @@ def filling_screen(window) -> bool:
     """
     native = getattr(window, "native", None)
     try:
+        if ON_LINUX:
+            return bool(native.isMaximized() or native.isFullScreen())
         return bool(getattr(native, "is_fullscreen", False)) \
             or str(getattr(native, "WindowState", "")) == "Maximized"
     except Exception:
@@ -639,6 +675,8 @@ def already_open() -> bool:
     game clobbered each other's backup records. Downloads and commands take
     the CLI path before this, so they still reach the open window's data.
     """
+    if ON_LINUX:
+        return _already_open_linux()
     if os.name != "nt":
         return False
     try:
@@ -663,6 +701,32 @@ def already_open() -> bool:
     except Exception:
         # a guard that can't tell lets the launch through, as before it existed
         return False
+
+
+def _already_open_linux() -> bool:
+    """
+    the same guard as a locked file, which goes with the process like the mutex
+    does. Wayland won't let one program raise another's window, so it's said
+    """
+    import fcntl
+
+    from patcher.linux import notify
+    from patcher.paths import persistent_data_root
+
+    try:
+        home = persistent_data_root()
+        home.mkdir(parents=True, exist_ok=True)
+        handle = open(home / "window.lock", "a")
+    except OSError:
+        return False
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        notify("ArmyOfOne is already open.")
+        return True
+    _instance.append(handle)
+    return False
 
 
 def is_cli_invocation(argv) -> bool:
@@ -859,6 +923,12 @@ def _dialog(window, kind, log=None, file_types=()) -> dict:
     return {"ok": True, "path": str(result[0])}
 
 
+def _xdg_open(path: str) -> None:
+    from patcher.linux import host_env
+
+    subprocess.Popen(["xdg-open", path], env=host_env())
+
+
 def _names(lifted) -> set:
     """the drawer mods game_files.lift() kept, by name"""
     return {mod["name"] for mod in lifted["mods"]} if lifted else set()
@@ -1013,7 +1083,8 @@ class Api:
             # it left, so a maximised one came back maximised-sized and not
             # maximised, with the button out of step. Read before going in:
             # fullscreen is a maximised window too
-            self._was_maximised = str(getattr(native, "WindowState", "")) == "Maximized"
+            self._was_maximised = (filling_screen(window) if ON_LINUX else
+                                   str(getattr(native, "WindowState", "")) == "Maximized")
         try:
             window.toggle_fullscreen()
         except Exception as e:
@@ -2146,7 +2217,7 @@ class Api:
             if sys.platform == "win32":
                 os.startfile(str(folder))
             else:
-                subprocess.Popen(["xdg-open", str(folder)])
+                _xdg_open(str(folder))
         except Exception as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "path": str(folder)}
@@ -2362,7 +2433,7 @@ class Api:
             if sys.platform == "win32":
                 os.startfile(result["path"])
             else:
-                subprocess.Popen(["xdg-open", result["path"]])
+                _xdg_open(result["path"])
         except Exception as e:
             return {"ok": False, "error": str(e), "path": result["path"]}
         return result
@@ -2418,6 +2489,7 @@ class Api:
                 self._log.exception("removing a mod failed")
             return {"ok": False, "error": str(e)}
         finally:
+            self._settle_proton(ui_game_id)
             if held:
                 self._busy.release()
 
@@ -2467,6 +2539,7 @@ class Api:
                 self._log.exception("installing a mod failed")
             return {"ok": False, "error": str(e)}
         finally:
+            self._settle_proton(ui_game_id)
             self._installing_mod = False
 
     def novafix_settings(self, ui_game_id: str) -> dict:
@@ -2556,12 +2629,18 @@ class Api:
             if self._log:
                 self._log.exception("couldn't set the game's GPU preference")
 
-        plan = launch.plan(app_id, target, windows=sys.platform == "win32")
+        plan = launch.plan(app_id, target, steam=sys.platform == "win32" or ON_LINUX)
 
         if plan.route == launch.STEAM:
             self._silence_launcher(game_id)
+            self._settle_proton(game_id)
+            address = f"steam://rungameid/{plan.app_id}"
             try:
-                os.startfile(f"steam://rungameid/{plan.app_id}")     # noqa: S606
+                if ON_LINUX:
+                    from patcher.linux import open_steam
+                    open_steam(address)
+                else:
+                    os.startfile(address)     # noqa: S606
             except OSError as e:
                 return {"ok": False, "error": f"couldn't reach Steam: {e}"}
             if self._log:
@@ -2804,6 +2883,16 @@ class Api:
             return None, manifest, install_dir
         return patch.id, manifest, install_dir
 
+    def _settle_proton(self, game_id: str) -> None:
+        """a mod's version.dll or dinput8.dll made to load under Proton, best effort like the rest"""
+        if not ON_LINUX:
+            return
+        try:
+            self._patcher().settle_proton(str(game_id))
+        except Exception:
+            if self._log:
+                self._log.exception("couldn't settle the Proton prefix for %s", game_id)
+
     def _silence_launcher(self, game_id: str) -> None:
         """
         ticks "Do not show this window again" while NovaFix owns the graphics,
@@ -2817,6 +2906,7 @@ class Api:
                 if not refusal:
                     self._patcher().follow_launcher(game_id)
                     self._patcher().settle_novafix(game_id)
+                    self._settle_proton(game_id)
         except Exception:
             if self._log:
                 self._log.exception("couldn't settle the launcher for %s", game_id)
@@ -3112,6 +3202,13 @@ def main() -> None:
 
     mode = "gpu" if args.gpu else "software" if args.no_gpu else "default"
     os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = browser_args(mode)
+    if ON_LINUX:
+        # the same Chromium flags, by the name QtWebEngine reads them under
+        from patcher.linux import sandbox_blocked
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = browser_args(mode)
+        os.environ.setdefault("QT_API", "pyside6")
+        if sandbox_blocked():
+            os.environ["QTWEBENGINE_DISABLE_SANDBOX"] = "1"
     print(f"webview args ({mode}): {os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS']}")
 
     # before pywebview, whose first window loads pythonnet's .NET assemblies.
@@ -3156,8 +3253,9 @@ def main() -> None:
     # index.html sits in ui/ and points at ../assets/, so the server has to be
     # rooted at the repo, not at ui/
     opts = dict(
-        width=client_w + display.CHROME_W,
-        height=client_h + display.CHROME_H,
+        # Qt's sizes leave the frame out
+        width=client_w + (0 if ON_LINUX else display.CHROME_W),
+        height=client_h + (0 if ON_LINUX else display.CHROME_H),
         # no min_size: hold_aspect owns the floor in real pixels. pywebview 6
         # scales min_size by DPI and 5 doesn't.
         # matches body's #05070a, so there's no seam before the page paints.
@@ -3167,6 +3265,9 @@ def main() -> None:
         # placed rather than left to CenterScreen, which does not centre on the
         # WebView2 backend: it lands near the top left and moves between runs
         opts["x"], opts["y"] = corner
+    if ON_LINUX:
+        # nothing holds the ratio there, so the floor is the toolkit's to keep
+        opts["min_size"] = (display.MIN_W, display.MIN_H)
     url = f"http://127.0.0.1:{port}/ui/index.html"
 
     # claim nxm:// so the Mod Manager Download button reaches us. HKCU only,
@@ -3224,8 +3325,11 @@ def main() -> None:
         else:
             place()
         if not hold_aspect(w):
-            # second best, and the user still never sees margin
-            snap_to_aspect(w)
+            # second best, and the user still never sees margin. Not on Linux,
+            # where the desktop owns its windows' shapes, tiled ones above all,
+            # and the page fills whatever it's given
+            if not ON_LINUX:
+                snap_to_aspect(w)
         # after the window and its sizing hook, so neither waits on an import,
         # and before the drop handler, which logs through what this sets up:
         # ahead of it, a drop handler that failed told a log that wasn't there
@@ -3240,7 +3344,8 @@ def main() -> None:
     try:
         webview.start(
             ready,
-            gui="edgechromium",   # be explicit, do not let it fall back to mshtml
+            # be explicit, do not let it fall back to mshtml, or to GTK's WebKit
+            gui="qt" if ON_LINUX else "edgechromium",
             debug=args.debug,     # devtools costs frames, so it is opt in now
             private_mode=False,
             storage_path=cache_dir(),
@@ -3257,6 +3362,9 @@ def main() -> None:
         if not reached_the_loop.is_set() and blocked:
             from patcher.access import BLOCKED_MESSAGE
             complain(BLOCKED_MESSAGE)
+        elif not reached_the_loop.is_set() and ON_LINUX:
+            complain("The window never opened, and pywebview gave no reason.\n\n"
+                     "Running it from a terminal shows what Qt said.")
         elif not reached_the_loop.is_set():
             complain("The window never opened, and pywebview gave no reason.\n\n"
                      "This is usually a broken WebView2 runtime. Reinstalling the "

@@ -193,8 +193,10 @@ def steam_roots() -> list[Path]:
     every place Steam might be, best guess first: HKCU, HKLM, the usual paths.
     HKLM needs KEY_WOW64_32KEY since 32-bit Steam writes under WOW6432Node and
     a 64-bit python gets redirected away from it. HKCU\\Software\\Valve isn't
-    redirected.
+    redirected. On Linux it's the usual paths alone, see _linux_roots.
     """
+    if sys.platform.startswith("linux"):
+        return _linux_roots()
     if sys.platform != "win32":
         return []
 
@@ -231,12 +233,33 @@ def steam_roots() -> list[Path]:
     return found
 
 
+def _linux_roots(home: Path | None = None) -> list[Path]:
+    """
+    the distribution's Steam, then the Flatpak's and the Snap's. ~/.steam's
+    links go first since Steam keeps them pointed at the install it runs, and
+    most of the rest are the same folder again under another name
+    """
+    home = home or Path.home()
+    found: list[Path] = []
+    for spot in (".steam/root", ".steam/steam", ".local/share/Steam",
+                 ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+                 ".var/app/com.valvesoftware.Steam/data/Steam",
+                 "snap/steam/common/.local/share/Steam"):
+        path = home / spot
+        try:
+            real = path.resolve()
+        except (OSError, RuntimeError):
+            continue
+        if (real / "steamapps").is_dir() and real not in found:
+            found.append(real)
+    return found
+
+
 def default_steam_library_vdf_path() -> Path | None:
     """
-    finds the default libraryfolders.vdf on this machine. windows-only,
-    these games don't run anywhere else. returns None if steam can't be
-    found so callers can fall back to asking the user to browse for it
-    manually.
+    finds the default libraryfolders.vdf on this machine. returns None if
+    steam can't be found so callers can fall back to asking the user to
+    browse for it manually.
     """
     for root in steam_roots():
         # steamapps is where Steam writes it now. config/ is where older

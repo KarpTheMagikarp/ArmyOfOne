@@ -4531,6 +4531,24 @@ class UiBridge:
                            "where those were still NovaFix's own", ui_game_id)
         return wrote
 
+    def settle_proton(self, ui_game_id: str) -> str:
+        """the game's Proton prefix kept loading the DLLs beside its exe, see patcher/proton.py"""
+        from patcher import proton
+
+        manifest = self._manifests.get(ui_game_id)
+        install_dir = self.install_dir(ui_game_id)
+        if manifest is None or install_dir is None:
+            return ""
+        try:
+            did = proton.settle(install_dir, manifest, undo_store_for(install_dir))
+        except (OSError, ValueError):
+            if self._log is not None:
+                self._log.exception("couldn't settle the Proton prefix for %s", ui_game_id)
+            return ""
+        if did and self._log is not None:
+            self._log.info("proton prefix for %s: %s", ui_game_id, did)
+        return did
+
     def follow_launcher(self, ui_game_id: str, chosen: bool = False):
         """
         Square Enix's launcher kept in line with who owns the graphics, see
@@ -4785,6 +4803,7 @@ class UiBridge:
         if not dry_run:
             self.follow_launcher(ui_game_id)
             self.settle_novafix(ui_game_id)
+            self.settle_proton(ui_game_id)
             self.rename_presets(ui_game_id)
             self.depth_off(ui_game_id)
 

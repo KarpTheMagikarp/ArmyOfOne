@@ -32,6 +32,12 @@ APP_DIR_NAME = "FFXIIITrilogyPatcher"
 
 def _beside_app() -> Path:
     """where this used to live: next to the exe, or the repo in a dev run"""
+    from patcher.linux import appimage
+
+    # an AppImage's own folder is a read-only mount, so it's the file's
+    image = appimage()
+    if image is not None:
+        return image.resolve().parent
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return _REPO_ROOT

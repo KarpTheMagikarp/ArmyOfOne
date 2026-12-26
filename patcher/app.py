@@ -4,11 +4,13 @@ check what's applied, run the patches, record what happened. No UI in here,
 so it tests without one.
 """
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from patcher.engine import PatchResult, run_patches, supersede_handler
 from patcher.install_resolver import InstallResolution, resolve_install_dir
+from patcher.linux import ON_LINUX
 from patcher.manifest import GameManifest
 from patcher.state import applied_recorder, record_applied, record_reader, scan_patch_status
 from patcher.steam_locator import (default_steam_library_vdf_path,
@@ -36,7 +38,12 @@ def detect_steam_library_paths() -> list[Path]:
         # so the roots would otherwise be duplicated. casefold rather than
         # resolve: these are Windows paths being deduplicated on a machine that
         # may not have them, and resolve() would reach the filesystem.
-        key = str(path).replace("/", "\\").rstrip("\\").casefold()
+        # On Linux the filesystem's there and does tell case apart, and a
+        # library is often listed through a link to it
+        if ON_LINUX:
+            key = os.path.realpath(path)
+        else:
+            key = str(path).replace("/", "\\").rstrip("\\").casefold()
         if key and key not in seen:
             seen.add(key)
             found.append(path)
@@ -119,10 +126,13 @@ def run_full_automated_patch(
     if not dry_run:
         # the window's Apply does the same, so Steam's Play skips Square Enix's
         # launcher whichever of the two patched the game
-        from patcher import launcher_skip
+        from patcher import launcher_skip, proton
+        from patcher.paths import undo_store_for
 
         try:
             launcher_skip.follow(resolution.install_dir, manifest)
+            proton.settle(resolution.install_dir, manifest,
+                          undo_store_for(resolution.install_dir))
         except Exception:
             # one flag in a game that plays either way
             pass

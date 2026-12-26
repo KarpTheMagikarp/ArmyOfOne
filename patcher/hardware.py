@@ -9,12 +9,16 @@ middle for a PC it can't see.
 
 import sys
 
+from patcher import linux
+
 # every display adapter's driver key lives under this class
 DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
 
 
 def video_memory_gb() -> float | None:
     """the largest adapter's dedicated memory in GB, or None"""
+    if linux.ON_LINUX:
+        return linux.video_memory_gb()
     if sys.platform != "win32":
         return None
     import winreg
@@ -45,6 +49,8 @@ def video_memory_gb() -> float | None:
 
 def desktop_width() -> int | None:
     """the primary display's real width in pixels, whatever its scaling, or None"""
+    if linux.ON_LINUX:
+        return linux.desktop_width()
     if sys.platform != "win32":
         return None
     try:

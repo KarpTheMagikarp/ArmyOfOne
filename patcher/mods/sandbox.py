@@ -2826,7 +2826,14 @@ def _spawn(exe: Path, command, cwd: Path, stdin, cancel, env=None):
     else:
         args = f'"{exe}" {command}'
     cwd.mkdir(parents=True, exist_ok=True)
+    winds = False
     try:
+        if isinstance(args, list):
+            from patcher.proton import tool_command
+
+            plain = args
+            args, env = tool_command(args, env)
+            winds = args is not plain
         process = subprocess.Popen(args, cwd=str(cwd), stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, creationflags=creation, env=env,
                                    stdin=subprocess.PIPE if stdin is not None
@@ -2859,7 +2866,13 @@ def _spawn(exe: Path, command, cwd: Path, stdin, cancel, env=None):
                 raise Cancelled("stopped while its installer played")
             return None, "", ""
     out, err = result.get("out", (b"", b""))
-    return process.returncode, batch.decode(out or b""), batch.decode(err or b"")
+    out, err = batch.decode(out or b""), batch.decode(err or b"")
+    if winds:
+        # _inward looks for the stage's paths the way this system spells them
+        from patcher.proton import unix_paths
+
+        out, err = unix_paths(out), unix_paths(err)
+    return process.returncode, out, err
 
 
 # the programs played here, by what they're called

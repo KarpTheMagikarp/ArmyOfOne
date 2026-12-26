@@ -14,6 +14,7 @@ from pathlib import Path
 
 from patcher.engine import clean_copy, installed_on_disk
 from patcher.install_resolver import resolve_install_dir
+from patcher.linux import example_path
 from patcher.novafix_config import resolve_addons_dir
 from patcher.manifest import load_manifest
 from patcher.patch_ops import identify_xiii_build, is_laa_enabled
@@ -479,7 +480,7 @@ def diagnose(game_id: str, manual_path: Path | None = None,
         # here in the form this caller can actually offer
         report.add(BAD, "couldn't find the game",
                    f"{resolution.error or ''}. Point at it with --path "
-                   '"C:\\path\\to\\the\\game", or pick the folder in the app')
+                   f'"{example_path()}", or pick the folder in the app')
         return report
 
     report.install_dir = resolution.install_dir
