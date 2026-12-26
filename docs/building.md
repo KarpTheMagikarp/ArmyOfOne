@@ -20,6 +20,21 @@ video) to `%TEMP%` on every launch and Defender rescans it each time.
 file the bundle doesn't contain. CI runs it after the build. With no argument
 it checks the checkout.
 
+## The AppImage
+
+```
+python tools/build_ui_manifest.py
+python tools/build_appimage.py        # --fast compresses less, to try one out
+```
+
+Output is `dist/ArmyOfOne-x86_64.AppImage`. Any x86-64 Linux with Python 3.9,
+`ar`, `ldd`, and a `tar` that reads zstd builds it. It isn't PyInstaller, which
+collects the build machine's libraries and wouldn't start on anything older.
+The script puts together a standalone Python, the wheels in
+`packaging/linux/requirements.txt` and the source, all pinned by sha256, cuts
+Qt down to what the window loads, and fails if anything in it wants a glibc
+newer than 2.34. `packaging/linux/AppRun` is what runs first.
+
 ## From source
 
 ```
@@ -29,6 +44,9 @@ python shell.py --no-gpu   # force software rendering
 python main.py ffxiii --dry-run
 python main.py --doctor    # read-only report of every install it finds
 ```
+
+On Linux the window needs Qt as well:
+`pip install -r packaging/linux/requirements.in`.
 
 `assets/manifest.json` is generated and gitignored. If a toggle looks stale
 after updating the source, run `python tools/build_ui_manifest.py`.

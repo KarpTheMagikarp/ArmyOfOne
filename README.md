@@ -51,12 +51,21 @@ wants to come back without the hassle. Enjoy!
 2. Run `ArmyOfOne.exe`.
 3. Pick a game and hit Apply, that's it!
 
-You'll need Windows 10 or 11, 64-bit. It's Windows only for now, but Linux and
-Steam Deck support is on my list! The first time you open it, Windows will
+You'll need Windows 10 or 11, 64-bit. The first time you open it, Windows will
 probably show a SmartScreen warning since the app isn't code signed, just click
 **More info** and then **Run anyway**. If your antivirus gets nervous or you
 run into anything else on the first run, I put notes for that in
 [docs/windows.md](docs/windows.md).
+
+### Linux
+
+1. Start each game once from Steam and close it, so Proton sets it up.
+2. Download `ArmyOfOne-x86_64.AppImage`, and allow it to run: right click >
+   Properties > Permissions, or `chmod +x ArmyOfOne-x86_64.AppImage`.
+3. Run it, pick a game and hit Apply. There are no launch options to paste.
+
+It needs a 64-bit system from 2022 or later (glibc 2.34) and the Steam versions
+of the games. What's different from Windows is in [docs/linux.md](docs/linux.md).
 
 ## Something broke?
 

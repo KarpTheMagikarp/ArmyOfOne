@@ -1,0 +1,34 @@
+#!/bin/sh
+# what the AppImage runs. The window, or the command line for --doctor,
+# --revert and the rest, the same as the Windows exe.
+
+here=$(dirname "$(readlink -f "$0")")
+export APPDIR="$here"
+
+# a KDE or GNOME session points these at its own Qt, which ours can't load
+unset QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH \
+      QT_QPA_PLATFORMTHEME QT_STYLE_OVERRIDE QTWEBENGINEPROCESS_PATH
+
+# KDE's own file dialog, by way of the portal. GNOME gets its through GTK
+case "${XDG_CURRENT_DESKTOP-}" in
+    *KDE*) export QT_QPA_PLATFORMTHEME=xdgdesktopportal ;;
+esac
+
+# a few libraries Qt needs that not every desktop has. Only the missing ones:
+# the system's own copy of a library is the one its drivers were built against
+extra=
+for dir in "$here"/lib/*/; do
+    name=$(basename "$dir")
+    for at in /usr/lib64 /usr/lib/x86_64-linux-gnu /lib/x86_64-linux-gnu /usr/lib /lib64; do
+        [ -e "$at/$name" ] && continue 2
+    done
+    extra="$extra${extra:+:}${dir%/}"
+done
+if [ -n "$extra" ]; then
+    # patcher/linux.py puts it back for anything of the host's we start
+    export ARMYOFONE_LD_LIBRARY_PATH="${LD_LIBRARY_PATH-}"
+    export LD_LIBRARY_PATH="$extra${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+
+# -E and -s: a PYTHONPATH or ~/.local package of the user's isn't ours to load
+exec "$here/python/bin/python3.12" -E -s "$here/app/shell.py" "$@"

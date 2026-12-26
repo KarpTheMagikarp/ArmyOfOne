@@ -1,0 +1,11 @@
+# what the AppImage carries beside Python itself. requirements.txt is made from
+# this, pinned to the wheel:
+#   uv pip compile --generate-hashes --python-version 3.12 \
+#      --python-platform x86_64-manylinux_2_34 --no-header \
+#      packaging/linux/requirements.in -o packaging/linux/requirements.txt
+pywebview>=6.2,<7
+PySide6-Essentials
+PySide6-Addons
+PySide6-WebEngine
+QtPy
+websocket-client

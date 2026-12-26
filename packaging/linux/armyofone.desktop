@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ArmyOfOne
+Comment=Patcher and mod manager for the Final Fantasy XIII trilogy
+Exec=AppRun
+Icon=armyofone
+Terminal=false
+Categories=Game;Utility;
