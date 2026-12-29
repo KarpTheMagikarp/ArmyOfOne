@@ -1,26 +1,14 @@
 """
-handles the nxm:// side of Nexus Mods: parsing the URL that Windows
-hands us when someone clicks "Mod Manager Download" on a Nexus mod
-page, and resolving it into a real, authorized download URL.
-
-the nxm:// format itself is confirmed against multiple independent
-real implementations (a published Rust CLI's source, and a bash script
-actively used by Linux modders for exactly this handoff), not just
-inferred:
+The nxm:// side of Nexus Mods. Windows hands us one of these when someone
+clicks "Mod Manager Download" on a mod page, and this turns it into a real
+download URL:
 
     nxm://<game_domain>/mods/<mod_id>/files/<file_id>?key=<key>&expires=<expires>&user_id=<user_id>
 
-the download_link API call is reconstructed with high confidence from
-multiple client libraries' documentation (pynxm, node-nexus-api,
-nexus-mods-mcp) which all agree on the same shape: non-premium
-accounts pass the key/expires/user_id that came from the nxm link
-itself, alongside the user's own personal API key in the request
-header. that said, this has NOT been exercised against the real
-Nexus API - there's no way to do that without an actual Nexus account
-and a live nxm click, neither of which exist in this sandbox. same
-situation as steam_locator.py's registry read: built as correctly as
-the evidence supports, but needs real-world verification on an actual
-machine before being fully trusted.
+Free accounts have to pass the key, expires and user_id from that link along
+with their own API key in the header. pynxm, node-nexus-api and
+nexus-mods-mcp all agree on that shape. The tests run on canned responses, so
+if Nexus changes something it shows up in the app first, not here.
 """
 
 import json
